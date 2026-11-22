@@ -1,0 +1,245 @@
+use std::io::IsTerminal;
+use std::process::Command;
+use std::sync::mpsc::Sender;
+use std::thread;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use ratatui::DefaultTerminal;
+use ratatui::crossterm::event::{self, Event as TerminalEvent, KeyEvent, KeyEventKind};
+
+use crate::data_structures::{CliArgs, Event, Outcome};
+use crate::helpers;
+use crate::tui::data_structures::{App, AppEvent, Suspend, TuiArgs};
+use crate::tui::views;
+
+const TICK: Duration = Duration::from_millis(100);
+
+/// Forces the command-line output even in a terminal without other options.
+pub const PLAIN_FLAG: &str = "--plain";
+
+const RUN_ONCE_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce";
+const RUN_ONCE_VALUE: &str = "devsetup";
+const RESTART_DELAY_SECONDS: &str = "15";
+
+/// The interactive screen is for a person at a terminal who gave no command-line options.
+pub fn wanted(args: &[String]) -> bool {
+    std::io::stdout().is_terminal()
+        && std::io::stdin().is_terminal()
+        && TuiArgs::parse(args).is_ok()
+}
+
+pub fn run(args: Vec<String>) -> Result<i32> {
+    let args = TuiArgs::parse(&args)?;
+    let mut app = App::new(args.resume);
+    let terminal = ratatui::init();
+    let result = event_loop(terminal, &mut app);
+    ratatui::restore();
+    result?;
+    Ok(app.exit_code)
+}
+
+fn event_loop(mut terminal: DefaultTerminal, app: &mut App) -> Result<()> {
+    while !app.quit {
+        terminal.draw(|frame| views::draw(frame, app))?;
+        if let Some(key) = next_key()? {
+            app.handle_key(key);
+        }
+        app.drain_events();
+        app.tick = app.tick.wrapping_add(1);
+        if let Some(job) = app.pending.take() {
+            terminal = suspended(app, job);
+        }
+    }
+    Ok(())
+}
+
+fn next_key() -> Result<Option<KeyEvent>> {
+    if !event::poll(TICK)? {
+        return Ok(None);
+    }
+    match event::read()? {
+        TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => Ok(Some(key)),
+        _ => Ok(None),
+    }
+}
+
+/// Hands the real terminal to `job` and takes it back afterwards.
+fn suspended(app: &mut App, job: Suspend) -> DefaultTerminal {
+    ratatui::restore();
+    match job {
+        Suspend::Sudo => app.after_sudo(confirm_sudo()),
+        Suspend::Terminal => run_plain(app),
+        Suspend::Shell => open_shell(app),
+        Suspend::Restart => restart(app),
+    }
+    ratatui::init()
+}
+
+// runs
+
+/// `options` as devsetup's own command line would parse them.
+fn cli_args(options: Vec<String>) -> Result<CliArgs> {
+    CliArgs::parse(options)?.ok_or_else(|| anyhow!("unexpected --help"))
+}
+
+/// Lists the steps on a worker thread and, when `check` is set, dry-runs them all,
+/// reporting both to the screen.
+pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender<AppEvent>) {
+    thread::spawn(move || {
+        let listing = cli_args(options.clone())
+            .and_then(helpers::listing)
+            .map_err(|err| format!("{err:#}"));
+        let listed = listing.is_ok();
+        let _ = tx.send(AppEvent::Listed {
+            generation,
+            result: listing,
+        });
+        if !listed || !check {
+            return;
+        }
+        let scan_args = [options, vec!["--dry-run".into(), "--no-log".into()]].concat();
+        let events = tx.clone();
+        let result = with_sink(
+            move |event| drop(events.send(AppEvent::Scan { generation, event })),
+            || cli_args(scan_args).and_then(helpers::execute),
+        );
+        let _ = tx.send(AppEvent::Scanned { generation, result });
+    });
+}
+
+/// Runs devsetup with `options` on a worker thread, reporting every line to the screen.
+pub fn start_run(options: Vec<String>, tx: Sender<AppEvent>) {
+    thread::spawn(move || {
+        let events = tx.clone();
+        let result = with_sink(
+            move |event| drop(events.send(AppEvent::Run(event))),
+            || cli_args(options).and_then(helpers::execute),
+        );
+        let _ = tx.send(AppEvent::RunDone(result));
+    });
+}
+
+/// Runs `work` with its output going to `sink` instead of the console.
+fn with_sink(
+    sink: impl Fn(Event) + Send + 'static,
+    work: impl FnOnce() -> Result<Outcome>,
+) -> Result<Outcome, String> {
+    helpers::set_sink(Some(Box::new(sink)));
+    let result = work().map_err(|err| format!("{err:#}"));
+    helpers::set_sink(None);
+    result
+}
+
+// suspended work
+
+/// apt and chsh run through sudo; asking once up front keeps the password prompt out of
+/// the live screen, which could not take the input.
+fn confirm_sudo() -> bool {
+    println!("devsetup needs sudo for system packages; confirm once for this run:");
+    Command::new("sudo")
+        .arg("-v")
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// The same plan with the plain console output, for steps that want to ask something.
+fn run_plain(app: &mut App) {
+    let args = app.plan_args();
+    println!("$ devsetup {}", args.join(" "));
+    if let Err(err) = helpers::run(args) {
+        println!("error: {err:#}");
+    }
+    println!("\npress Enter to return to the devsetup screen");
+    let _ = std::io::stdin().lines().next();
+    app.mark_unchecked();
+}
+
+fn open_shell(app: &mut App) {
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "sh".into());
+    println!("starting a fresh shell; exit it to finish");
+    let _ = Command::new(shell).status();
+    app.quit = true;
+}
+
+/// Registers devsetup to start again at the next sign-in, then restarts Windows.
+fn restart(app: &mut App) {
+    match register_resume().and_then(|()| schedule_restart()) {
+        Ok(()) => {
+            println!(
+                "Windows restarts in {RESTART_DELAY_SECONDS} seconds; devsetup opens again after you sign in."
+            );
+            println!("To stop the restart: shutdown /a");
+            app.quit = true;
+        }
+        Err(err) => {
+            app.restart_prompt = false;
+            app.message = Some(format!("could not schedule the restart: {err:#}"));
+        }
+    }
+}
+
+fn register_resume() -> Result<()> {
+    let command = resume_command()?;
+    succeed(Command::new("reg").args([
+        "add",
+        RUN_ONCE_KEY,
+        "/v",
+        RUN_ONCE_VALUE,
+        "/t",
+        "REG_SZ",
+        "/d",
+        &command,
+        "/f",
+    ]))
+}
+
+/// The line RunOnce starts: devsetup with `--resume`, inside Windows Terminal when it is
+/// installed so the session gets its colours and font.
+fn resume_command() -> Result<String> {
+    let exe = std::env::current_exe().context("cannot find devsetup's own path")?;
+    let line = format!(
+        "{} {}",
+        quoted(&exe.display().to_string()),
+        TuiArgs::resume_flag()
+    );
+    Ok(windows_terminal().map_or(line.clone(), |terminal| {
+        format!("{} {line}", quoted(&terminal))
+    }))
+}
+
+fn quoted(word: &str) -> String {
+    if word.contains(' ') {
+        format!("\"{word}\"")
+    } else {
+        word.to_string()
+    }
+}
+
+fn windows_terminal() -> Option<String> {
+    helpers::find_program("wt").map(|path| path.display().to_string())
+}
+
+fn schedule_restart() -> Result<()> {
+    succeed(Command::new("shutdown").args([
+        "/r",
+        "/t",
+        RESTART_DELAY_SECONDS,
+        "/c",
+        "devsetup restarts Windows to finish installing WSL.",
+    ]))
+}
+
+fn succeed(command: &mut Command) -> Result<()> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let output = command
+        .output()
+        .with_context(|| format!("cannot start {program}"))?;
+    if !output.status.success() {
+        bail!(
+            "{program} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(())
+}

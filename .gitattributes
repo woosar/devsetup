@@ -1,0 +1,2 @@
+# Embedded byte-for-byte into devsetup (include_str!); never convert.
+assets/** -text

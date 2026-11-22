@@ -1,0 +1,17 @@
+[package]
+name = "devsetup"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.104"
+flate2 = "1.1.10"
+ratatui = "0.30.2"
+serde = { version = "1.0.229", features = ["derive"] }
+# Key order kept, so rewriting a user's Windows Terminal settings.json leaves it readable.
+serde_json = { version = "1.0.151", features = ["preserve_order"] }
+sha2 = "0.11.0"
+tar = "0.4.46"
+# Only the deflate method: protoc and Nerd Font release archives use nothing else.
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+ureq = "3.4.2"

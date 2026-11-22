@@ -1,0 +1,95 @@
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+use crate::data_structures::{Record, StepInfo};
+use crate::tui::data_structures::{App, Plan, Tone};
+use crate::tui::views::common::{self, bold, cell, dim, fg};
+
+const TOOL_WIDTH: usize = 22;
+const STATUS_WIDTH: usize = 14;
+const VERSION_WIDTH: usize = 14;
+const MAX_RECORD_ROWS: u16 = 12;
+
+pub fn draw(frame: &mut Frame, app: &App) {
+    let Some(step) = app.cursor_step() else {
+        return;
+    };
+    let plan = &app.plan;
+    let records = plan.report(step).map_or(0, |report| report.records.len()) as u16;
+    let [header, results, transcript, keys] = Layout::vertical([
+        Constraint::Length(common::HEADER_HEIGHT),
+        Constraint::Length(records.clamp(1, MAX_RECORD_ROWS) + 3),
+        Constraint::Fill(1),
+        Constraint::Length(1),
+    ])
+    .spacing(1)
+    .areas(frame.area());
+
+    let context = common::platform_context(app)
+        .into_iter()
+        .chain([Span::styled(format!("  ›  {}", step.id), dim())])
+        .collect();
+    common::header(frame, header, app, context);
+    draw_results(frame, results, plan, step);
+    draw_transcript(frame, transcript, app, plan, step);
+    common::keybar(
+        frame,
+        keys,
+        app,
+        &[
+            ("↑↓", "scroll"),
+            ("pgup/pgdn", "page"),
+            ("esc", "back to plan"),
+        ],
+        None,
+    );
+}
+
+fn draw_results(frame: &mut Frame, area: Rect, plan: &Plan, step: &StepInfo) {
+    let header = record_header();
+    let rows = plan
+        .report(step)
+        .into_iter()
+        .flat_map(|report| report.records.iter())
+        .map(record_row);
+    let lines: Vec<Line> = std::iter::once(header).chain(rows).collect();
+    frame.render_widget(
+        Paragraph::new(lines).block(common::pane(step.label.clone(), false)),
+        area,
+    );
+}
+
+pub fn record_header() -> Line<'static> {
+    let text = format!(
+        "{}{}{}notes",
+        cell("tool", TOOL_WIDTH),
+        cell("status", STATUS_WIDTH),
+        cell("version", VERSION_WIDTH)
+    );
+    Line::from(Span::styled(text, bold(Tone::Dim)))
+}
+
+pub fn record_row(record: &Record) -> Line<'static> {
+    Line::from(vec![
+        Span::raw(cell(&record.tool, TOOL_WIDTH)),
+        Span::styled(cell(record.status.label(), STATUS_WIDTH), fg(record.tone())),
+        Span::raw(cell(record.shown_version(), VERSION_WIDTH)),
+        Span::styled(record.note().to_string(), dim()),
+    ])
+}
+
+fn draw_transcript(frame: &mut Frame, area: Rect, app: &App, plan: &Plan, step: &StepInfo) {
+    let lines: Vec<Line> = plan
+        .report(step)
+        .into_iter()
+        .flat_map(|report| report.lines.iter())
+        .map(common::output_line)
+        .collect();
+    let visible = common::window(lines, common::inner_height(area), Some(app.detail_scroll));
+    frame.render_widget(
+        Paragraph::new(visible).block(common::pane("Dry-run transcript".into(), true)),
+        area,
+    );
+}
