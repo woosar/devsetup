@@ -4,7 +4,7 @@ use crate::context::Context;
 use crate::output::Status;
 use crate::programs::Programs;
 use crate::step::Step;
-use crate::system;
+use crate::system::Version;
 
 const WINGET_ID: &str = "Microsoft.WSL";
 
@@ -37,7 +37,8 @@ pub fn run(ctx: &mut Context) -> Result<()> {
             match wsl_version(&ctx.programs) {
                 Some(version) => {
                     ctx.out.ok(&format!("WSL {version} installed."));
-                    ctx.out.record("WSL", Status::Installed, &version, "");
+                    ctx.out
+                        .record("WSL", Status::Installed, version.as_str(), "");
                 }
                 None => {
                     ctx.out.warn(
@@ -52,7 +53,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         Some(version) if ctx.args.skip_updates => {
             ctx.out.ok(&format!("WSL {version} present."));
             ctx.out.skip("Update check suppressed by --skip-updates.");
-            ctx.out.record("WSL", Status::Skipped, &version, "");
+            ctx.out.record("WSL", Status::Skipped, version.as_str(), "");
         }
         Some(version) if ctx.args.prerelease(Step::Wsl) => {
             ctx.out.ok(&format!("WSL {version} present."));
@@ -80,36 +81,48 @@ pub fn run(ctx: &mut Context) -> Result<()> {
                         ctx.out.record(
                             "WSL",
                             Status::WouldUpdate,
-                            &version,
+                            version.as_str(),
                             &format!("-> {latest}"),
                         );
                     } else {
                         ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?;
-                        let new = wsl_version(&ctx.programs).unwrap_or(latest);
+                        let new = wsl_version(&ctx.programs)
+                            .map_or(latest, |version| version.to_string());
                         ctx.out.ok(&format!("WSL updated: {version} -> {new}"));
-                        ctx.out
-                            .record("WSL", Status::Updated, &new, &format!("was {version}"));
+                        ctx.out.record(
+                            "WSL",
+                            Status::Updated,
+                            new.as_str(),
+                            &format!("was {version}"),
+                        );
                     }
                 } else {
                     ctx.out.ok(&format!("WSL is up to date ({version})."));
-                    ctx.out.record("WSL", Status::UpToDate, &version, "");
+                    ctx.out
+                        .record("WSL", Status::UpToDate, version.as_str(), "");
                 }
             } else {
                 ctx.out
                     .info("Not winget-managed; using the built-in updater.");
                 if ctx.dry_run() {
                     ctx.out.act("would run: wsl --update");
-                    ctx.out.record("WSL", Status::WouldUpdate, &version, "");
+                    ctx.out
+                        .record("WSL", Status::WouldUpdate, version.as_str(), "");
                 } else {
                     ctx.programs.run_logged(&ctx.out, "wsl", &["--update"])?;
                     let new = wsl_version(&ctx.programs).unwrap_or_else(|| version.clone());
                     if new == version {
                         ctx.out.ok(&format!("WSL is up to date ({version})."));
-                        ctx.out.record("WSL", Status::UpToDate, &version, "");
+                        ctx.out
+                            .record("WSL", Status::UpToDate, version.as_str(), "");
                     } else {
                         ctx.out.ok(&format!("WSL updated: {version} -> {new}"));
-                        ctx.out
-                            .record("WSL", Status::Updated, &new, &format!("was {version}"));
+                        ctx.out.record(
+                            "WSL",
+                            Status::Updated,
+                            new.as_str(),
+                            &format!("was {version}"),
+                        );
                     }
                 }
             }
@@ -122,18 +135,22 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 
 /// winget only carries stable WSL, so pre-releases come from WSL's own updater; GitHub's
 /// release list tells whether there is a newer one.
-fn update_prerelease(ctx: &mut Context, version: &str) -> Result<()> {
+fn update_prerelease(ctx: &mut Context, version: &Version) -> Result<()> {
     let latest = ctx
         .github_release("microsoft/WSL", true)
         .ok()
         .and_then(|release| release["tag_name"].as_str().map(str::to_string));
     match &latest {
-        Some(latest) if !system::newer_release(latest, version) => {
+        Some(latest)
+            if latest
+                .parse::<Version>()
+                .is_ok_and(|latest| latest <= *version) =>
+        {
             ctx.out.ok(&format!(
                 "WSL is up to date ({version}, newest pre-release {latest})."
             ));
             ctx.out
-                .record("WSL", Status::UpToDate, version, "pre-release");
+                .record("WSL", Status::UpToDate, version.as_str(), "pre-release");
             return Ok(());
         }
         Some(latest) => ctx
@@ -150,30 +167,35 @@ fn update_prerelease(ctx: &mut Context, version: &str) -> Result<()> {
     ctx.out.phase("C) Updating WSL to the pre-release");
     if ctx.dry_run() {
         ctx.out.act("would run: wsl --update --pre-release");
-        ctx.out.record("WSL", Status::WouldUpdate, version, &detail);
+        ctx.out
+            .record("WSL", Status::WouldUpdate, version.as_str(), &detail);
         return Ok(());
     }
     ctx.programs
         .run_logged(&ctx.out, "wsl", &["--update", "--pre-release"])?;
-    let new = wsl_version(&ctx.programs).unwrap_or_else(|| version.to_string());
-    if new == version {
+    let new = wsl_version(&ctx.programs).unwrap_or_else(|| version.clone());
+    if new == *version {
         ctx.out.ok(&format!("WSL is up to date ({version})."));
         ctx.out
-            .record("WSL", Status::UpToDate, version, "pre-release");
+            .record("WSL", Status::UpToDate, version.as_str(), "pre-release");
     } else {
         ctx.out.ok(&format!("WSL updated: {version} -> {new}"));
-        ctx.out
-            .record("WSL", Status::Updated, &new, &format!("was {version}"));
+        ctx.out.record(
+            "WSL",
+            Status::Updated,
+            new.as_str(),
+            &format!("was {version}"),
+        );
     }
     Ok(())
 }
 
-fn wsl_version(programs: &Programs) -> Option<String> {
+fn wsl_version(programs: &Programs) -> Option<Version> {
     let run = programs
         .capture("wsl", &["--version"])
         .filter(|run| run.success())?;
     run.stdout
         .lines()
         .find(|line| line.contains("WSL"))
-        .and_then(system::first_version)
+        .and_then(Version::find_in)
 }

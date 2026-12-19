@@ -5,8 +5,8 @@ use crate::output::Status;
 use crate::steps::languages::node::corepack::corepack;
 use crate::steps::languages::node::runner::Runner;
 use crate::steps::languages::node::shared::{node_prerequisites, report_node};
-use crate::steps::languages::node::target::resolve_target;
-use crate::system;
+use crate::steps::languages::node::target::NodeTarget;
+use crate::system::Version;
 
 pub fn run_mise(ctx: &mut Context) -> Result<()> {
     node_prerequisites(ctx)?;
@@ -14,35 +14,35 @@ pub fn run_mise(ctx: &mut Context) -> Result<()> {
     let active = ctx
         .programs
         .capture("mise", &["current", "node"])
-        .and_then(|run| system::first_version(&run.stdout))
-        .unwrap_or_default();
+        .and_then(|run| Version::find_in(&run.stdout));
     ctx.out.info(&format!(
         "Global Node version: {}",
-        if active.is_empty() { "none" } else { &active }
+        active.as_ref().map_or("none", Version::as_str)
     ));
 
-    let target = resolve_target(ctx).unwrap_or_else(|| ctx.args.node_version.clone());
+    let active_text = active.as_ref().map_or("", Version::as_str);
+    let target = NodeTarget::resolve(ctx);
     ctx.out.info(&format!("Target Node version: {target}"));
-    if !active.is_empty() && system::same_version(&active, &target) {
-        report_node(ctx, &active, &active);
-    } else if !active.is_empty() && ctx.args.skip_updates {
+    if active.as_ref().is_some_and(|active| target.is(active)) {
+        report_node(ctx, active.as_ref(), &target);
+    } else if active.is_some() && ctx.args.skip_updates {
         ctx.out.skip("Node switch suppressed by --skip-updates.");
         ctx.out.record(
             "Node",
             Status::Skipped,
-            &active,
+            active_text,
             &format!("target {target}"),
         );
     } else if ctx.dry_run() {
         ctx.out
             .act(&format!("would run: mise use -g node@{target}"));
-        let status = if active.is_empty() {
+        let status = if active.is_none() {
             Status::WouldInstall
         } else {
             Status::WouldUpdate
         };
         ctx.out
-            .record("Node", status, &active, &format!("-> {target}"));
+            .record("Node", status, active_text, &format!("-> {target}"));
     } else {
         let run =
             ctx.programs
@@ -56,9 +56,9 @@ pub fn run_mise(ctx: &mut Context) -> Result<()> {
         let now = ctx
             .programs
             .capture("mise", &["current", "node"])
-            .and_then(|run| system::first_version(&run.stdout))
-            .unwrap_or(target);
-        report_node(ctx, &active, &now);
+            .and_then(|run| Version::find_in(&run.stdout))
+            .map_or(target, NodeTarget::Release);
+        report_node(ctx, active.as_ref(), &now);
     }
 
     corepack(ctx, &Runner::Mise, "")?;

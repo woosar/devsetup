@@ -3,44 +3,33 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::output::Status;
 use crate::programs::Programs;
-use crate::system;
+use crate::system::Version;
 
-fn aspire_version(programs: &Programs) -> Option<String> {
-    // `aspire --version` appends a build hash (13.4.6+87fe259e...); keep the semver.
+fn aspire_version(programs: &Programs) -> Option<Version> {
+    // `aspire --version` appends a build hash (13.4.6+87fe259e...), which `find_in` leaves out.
     programs
         .capture("aspire", &["--version"])
-        .and_then(|run| {
-            run.stdout.lines().next().map(|line| {
-                line.split('+')
-                    .next()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string()
-            })
-        })
-        .filter(|version| !version.is_empty())
+        .and_then(|run| Version::find_in(&run.stdout))
 }
 
 /// The newest Aspire.Cli on NuGet.
-fn latest_aspire(ctx: &Context, prerelease: bool) -> Option<String> {
+fn latest_aspire(ctx: &Context, prerelease: bool) -> Option<Version> {
     latest_nuget(ctx, "aspire.cli", prerelease)
 }
 
 /// The version of an installed `dotnet new` template package, from `dotnet new uninstall`
 /// (which only lists what is installed when called without arguments).
-fn installed_template_version(programs: &Programs, package: &str) -> Option<String> {
+fn installed_template_version(programs: &Programs, package: &str) -> Option<Version> {
     let run = programs.capture("dotnet", &["new", "uninstall"])?;
     let mut lines = run.stdout.lines().skip_while(|line| line.trim() != package);
     lines.next()?;
-    lines.take(3).find_map(|line| {
-        line.trim()
-            .strip_prefix("Version:")
-            .map(|version| version.trim().to_string())
-    })
+    lines
+        .take(3)
+        .find_map(|line| line.trim().strip_prefix("Version:")?.parse().ok())
 }
 
 /// The newest version of a NuGet package (`id` in lower case); prereleases only on request.
-fn latest_nuget(ctx: &Context, id: &str, prerelease: bool) -> Option<String> {
+fn latest_nuget(ctx: &Context, id: &str, prerelease: bool) -> Option<Version> {
     let index = ctx
         .http_json(&format!(
             "https://api.nuget.org/v3-flatcontainer/{id}/index.json"
@@ -50,9 +39,9 @@ fn latest_nuget(ctx: &Context, id: &str, prerelease: bool) -> Option<String> {
         .as_array()?
         .iter()
         .filter_map(|version| version.as_str())
-        .filter(|version| prerelease || !version.contains('-'))
-        .max_by_key(|version| system::release_order(version))
-        .map(str::to_string)
+        .filter_map(|version| version.parse::<Version>().ok())
+        .filter(|version| prerelease || !version.is_prerelease())
+        .max()
 }
 
 pub fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
@@ -103,7 +92,8 @@ pub fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
                     .run_logged(&ctx.out, "dotnet", &tool_args("install"))?;
                 if run.success() {
                     ctx.programs.refresh_path(&ctx.platform);
-                    let version = aspire_version(&ctx.programs).unwrap_or_default();
+                    let version = aspire_version(&ctx.programs)
+                        .map_or_else(String::new, |version| version.to_string());
                     ctx.out.ok(&format!("Aspire CLI installed ({version})."));
                     ctx.out.record("Aspire", Status::Installed, &version, "");
                 } else {
@@ -123,12 +113,10 @@ pub fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
         Some(_) if ctx.args.skip_updates => ctx
             .out
             .skip("Aspire CLI update suppressed by --skip-updates."),
-        Some(before)
-            if latest_aspire(ctx, prerelease)
-                .is_some_and(|latest| !system::newer_release(&latest, &before)) =>
-        {
+        Some(before) if latest_aspire(ctx, prerelease).is_some_and(|latest| latest <= before) => {
             ctx.out.ok(&format!("Aspire CLI is up to date ({before})."));
-            ctx.out.record("Aspire", Status::UpToDate, &before, "");
+            ctx.out
+                .record("Aspire", Status::UpToDate, before.as_str(), "");
         }
         Some(before) => {
             ctx.out.ok(&format!("aspire CLI {before} found"));
@@ -145,7 +133,7 @@ pub fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
                 ctx.out.record(
                     "Aspire",
                     Status::WouldUpdate,
-                    &before,
+                    before.as_str(),
                     &latest
                         .map(|latest| format!("-> {latest}"))
                         .unwrap_or_default(),
@@ -164,17 +152,22 @@ pub fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
                     ctx.out.record(
                         "Aspire",
                         Status::Failed,
-                        &before,
+                        before.as_str(),
                         &format!("tool update exit {}", run.code),
                     );
                 } else if after == before {
                     ctx.out.ok(&format!("Aspire CLI is up to date ({after})."));
-                    ctx.out.record("Aspire", Status::UpToDate, &after, "");
+                    ctx.out
+                        .record("Aspire", Status::UpToDate, after.as_str(), "");
                 } else {
                     ctx.out
                         .ok(&format!("Aspire CLI updated: {before} -> {after}"));
-                    ctx.out
-                        .record("Aspire", Status::Updated, &after, &format!("was {before}"));
+                    ctx.out.record(
+                        "Aspire",
+                        Status::Updated,
+                        after.as_str(),
+                        &format!("was {before}"),
+                    );
                 }
             }
         }
@@ -184,7 +177,7 @@ pub fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
     let installed_templates = installed_template_version(&ctx.programs, "Aspire.ProjectTemplates");
     let latest_templates = latest_nuget(ctx, "aspire.projecttemplates", prerelease);
     if let (Some(installed), Some(latest)) = (&installed_templates, &latest_templates)
-        && !system::newer_release(latest, installed)
+        && latest <= installed
     {
         ctx.out.ok(&format!(
             "Aspire project templates are up to date ({installed})."

@@ -5,7 +5,7 @@ use crate::output::Status;
 use crate::programs::{CommandOutput, Programs};
 use crate::steps::languages::node::pnpm::{is_standalone_pnpm, standalone_pnpm};
 use crate::steps::languages::node::runner::Runner;
-use crate::system;
+use crate::system::Version;
 
 pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<()> {
     if ctx.args.no_corepack {
@@ -30,11 +30,12 @@ pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Res
         let current = runner
             .run(&ctx.programs, "pnpm --version")
             .filter(CommandOutput::success)
-            .and_then(|run| system::first_version(&run.stdout));
+            .and_then(|run| Version::find_in(&run.stdout));
         match (&current, &latest_pnpm) {
-            (Some(current), Some(latest)) if system::same_version(current, latest) => {
+            (Some(current), Some(latest)) if current.is_tagged(latest) => {
                 ctx.out.ok(&format!("pnpm is up to date ({current})."));
-                ctx.out.record("pnpm", Status::UpToDate, current, "");
+                ctx.out
+                    .record("pnpm", Status::UpToDate, current.as_str(), "");
             }
             (current, latest) => {
                 ctx.out.act("would run: corepack enable");
@@ -52,7 +53,7 @@ pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Res
                 ctx.out.record(
                     "pnpm",
                     status,
-                    current.as_deref().unwrap_or_default(),
+                    current.as_ref().map_or("", Version::as_str),
                     &detail,
                 );
             }
@@ -114,8 +115,8 @@ pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Res
     }
     let corepack_version = runner
         .run(&ctx.programs, "corepack --version")
-        .and_then(|run| system::first_version(&run.stdout))
-        .unwrap_or_default();
+        .and_then(|run| Version::find_in(&run.stdout))
+        .map_or_else(String::new, |version| version.to_string());
     ctx.out
         .ok(&format!("corepack enabled ({corepack_version})."));
     ctx.out
@@ -125,14 +126,15 @@ pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Res
         runner
             .run(programs, "pnpm --version")
             .filter(CommandOutput::success)
-            .and_then(|run| system::first_version(&run.stdout))
+            .and_then(|run| Version::find_in(&run.stdout))
     };
     let before = pnpm_version(&ctx.programs);
     if let Some(version) = &before {
         ctx.out.info(&format!("pnpm {version} currently active."));
         if ctx.args.skip_updates {
             ctx.out.skip("pnpm update suppressed by --skip-updates.");
-            ctx.out.record("pnpm", Status::Skipped, version, "");
+            ctx.out
+                .record("pnpm", Status::Skipped, version.as_str(), "");
             return Ok(());
         }
     }
@@ -149,7 +151,7 @@ pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Res
         ctx.out.record(
             "pnpm",
             Status::Failed,
-            before.as_deref().unwrap_or_default(),
+            before.as_ref().map_or("", Version::as_str),
             &format!("prepare exit {code}"),
         );
         return Ok(());
@@ -164,16 +166,21 @@ pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Res
         }
         (None, Some(after)) => {
             ctx.out.ok(&format!("pnpm {after} installed via corepack."));
-            ctx.out.record("pnpm", Status::Installed, &after, "");
+            ctx.out
+                .record("pnpm", Status::Installed, after.as_str(), "");
         }
         (Some(before), Some(after)) if before == after => {
             ctx.out.ok(&format!("pnpm is up to date ({after})."));
-            ctx.out.record("pnpm", Status::UpToDate, &after, "");
+            ctx.out.record("pnpm", Status::UpToDate, after.as_str(), "");
         }
         (Some(before), Some(after)) => {
             ctx.out.ok(&format!("pnpm updated: {before} -> {after}"));
-            ctx.out
-                .record("pnpm", Status::Updated, &after, &format!("was {before}"));
+            ctx.out.record(
+                "pnpm",
+                Status::Updated,
+                after.as_str(),
+                &format!("was {before}"),
+            );
         }
     }
     Ok(())

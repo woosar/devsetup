@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 
 use crate::context::Context;
 use crate::output::Status;
-use crate::system;
+use crate::system::{self, Version};
 
 fn local_bin(ctx: &Context) -> PathBuf {
     ctx.platform.home.join(".local/bin")
@@ -16,12 +16,14 @@ fn plan(
     ctx: &mut Context,
     tool: &str,
     program: &str,
-    current: Option<String>,
+    current: Option<Version>,
     latest: &str,
 ) -> Option<String> {
     let ours = local_bin(ctx).join(program);
     let found = ctx.programs.find(program);
-    let current_text = current.clone().unwrap_or_default();
+    let current_text = current
+        .as_ref()
+        .map_or_else(String::new, Version::to_string);
     if let Some(location) = &found {
         ctx.out.ok(&format!(
             "{tool} {} found at {}",
@@ -45,8 +47,8 @@ fn plan(
         }
         if *location == ours
             && current
-                .as_deref()
-                .is_some_and(|version| system::same_version(version, latest))
+                .as_ref()
+                .is_some_and(|version| version.is_tagged(latest))
             && !ctx.args.force
         {
             ctx.out.ok(&format!("{tool} is up to date ({latest})."));
@@ -152,7 +154,7 @@ pub fn fzf(ctx: &mut Context) -> Result<()> {
         let version = ctx
             .programs
             .tool_version("fzf", &["--version"])
-            .unwrap_or_default();
+            .map_or_else(String::new, |version| version.to_string());
         ctx.out.ok(&format!(
             "fzf {version} already on PATH at {}; kubectx/kubens will use it",
             location.display()
@@ -188,7 +190,7 @@ pub fn helm(ctx: &mut Context) -> Result<()> {
     let current = ctx
         .programs
         .capture("helm", &["version", "--template", "{{.Version}}"])
-        .and_then(|run| system::first_version(&run.stdout));
+        .and_then(|run| Version::find_in(&run.stdout));
     let Some(before) = plan(ctx, "helm", "helm", current, &tag) else {
         return Ok(());
     };

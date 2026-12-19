@@ -4,7 +4,7 @@ use crate::context::Context;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs::Programs;
-use crate::system;
+use crate::system::{self, Version};
 
 const WINGET_ID: &str = "astral-sh.uv";
 
@@ -31,7 +31,8 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         match uv_version(&ctx.programs) {
             Some(version) => {
                 ctx.out.ok(&format!("uv {version} installed."));
-                ctx.out.record("uv", Status::Installed, &version, "");
+                ctx.out
+                    .record("uv", Status::Installed, version.as_str(), "");
             }
             None => {
                 ctx.out
@@ -43,7 +44,10 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         return Ok(());
     };
 
-    let current = uv_version(&ctx.programs).unwrap_or_else(|| "unknown".into());
+    let installed = uv_version(&ctx.programs);
+    let current = installed
+        .as_ref()
+        .map_or_else(|| "unknown".into(), Version::to_string);
     ctx.out
         .ok(&format!("uv {current} found at {}", location.display()));
     if ctx.args.skip_updates {
@@ -67,7 +71,11 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 
     ctx.out.info("Install method: standalone installer.");
     match ctx.github_latest_tag("astral-sh/uv") {
-        Ok(latest) if system::same_version(&current, &latest) => {
+        Ok(latest)
+            if installed
+                .as_ref()
+                .is_some_and(|version| version.is_tagged(&latest)) =>
+        {
             ctx.out.ok(&format!("uv is up to date ({current})."));
             ctx.out.record("uv", Status::UpToDate, &current, "");
             return Ok(());
@@ -94,19 +102,20 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         bail!("uv self update failed with exit code {}", run.code);
     }
     ctx.programs.refresh_path(&ctx.platform);
-    let new = uv_version(&ctx.programs).unwrap_or_else(|| current.clone());
-    if system::same_version(&new, &current) {
+    let updated = uv_version(&ctx.programs).or_else(|| installed.clone());
+    let new = updated.as_ref().map_or(current.as_str(), Version::as_str);
+    if updated.is_some() && updated == installed {
         ctx.out.ok(&format!("uv is up to date ({new})."));
-        ctx.out.record("uv", Status::UpToDate, &new, "");
+        ctx.out.record("uv", Status::UpToDate, new, "");
     } else {
         ctx.out.ok(&format!("uv updated: {current} -> {new}"));
         ctx.out
-            .record("uv", Status::Updated, &new, &format!("was {current}"));
+            .record("uv", Status::Updated, new, &format!("was {current}"));
     }
     Ok(())
 }
 
-fn uv_version(programs: &Programs) -> Option<String> {
+fn uv_version(programs: &Programs) -> Option<Version> {
     programs.tool_version("uv", &["--version"])
 }
 

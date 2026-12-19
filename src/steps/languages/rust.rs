@@ -5,7 +5,7 @@ use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs::Programs;
 use crate::step::Step;
-use crate::system;
+use crate::system::{self, Version};
 
 const WINGET_ID: &str = "Rustlang.Rustup";
 
@@ -45,7 +45,8 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         ctx.programs
             .run_logged(&ctx.out, "rustup", &["toolchain", "install", toolchain])?;
         ctx.programs.capture("rustup", &["default", toolchain]);
-        let version = rustc_version(&ctx.programs).unwrap_or_default();
+        let version =
+            rustc_version(&ctx.programs).map_or_else(String::new, |version| version.to_string());
         ctx.out.ok(&format!("Rust {version} installed."));
         ctx.out.record("Rust", Status::Installed, &version, "");
         return Ok(());
@@ -54,7 +55,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     let rustup_version = ctx
         .programs
         .tool_version("rustup", &["--version"])
-        .unwrap_or_else(|| "unknown".into());
+        .map_or_else(|| "unknown".into(), |version| version.to_string());
     let rustc = rustc_version(&ctx.programs);
     ctx.out.ok(&format!(
         "rustup {rustup_version} found at {}",
@@ -76,7 +77,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
             "Default toolchain is {default}; switching to {toolchain}."
         ));
     }
-    let rustc_text = rustc.clone().unwrap_or_default();
+    let rustc_text = rustc.as_ref().map_or_else(String::new, Version::to_string);
     if ctx.args.skip_updates {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out.record("Rust", Status::Skipped, &rustc_text, "");
@@ -186,7 +187,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     }
 
     ctx.programs.refresh_path(&ctx.platform);
-    let new = rustc_version(&ctx.programs).unwrap_or_default();
+    let new = rustc_version(&ctx.programs).map_or_else(String::new, |version| version.to_string());
     if !problems.is_empty() {
         ctx.out.fail(&problems.join("; "));
         ctx.out
@@ -219,7 +220,7 @@ fn default_toolchain(programs: &Programs) -> Option<String> {
     run.stdout.split_whitespace().next().map(str::to_string)
 }
 
-fn rustc_version(programs: &Programs) -> Option<String> {
+fn rustc_version(programs: &Programs) -> Option<Version> {
     programs.tool_version("rustc", &["--version"])
 }
 

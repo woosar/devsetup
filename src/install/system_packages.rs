@@ -3,7 +3,7 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::output::Status;
 use crate::packages::PackageManager;
-use crate::system::install_root;
+use crate::system::{Version, install_root};
 
 impl Context {
     /// Detect / install / update a tool that comes from the system package manager.
@@ -32,10 +32,8 @@ impl Context {
             self.ensure_package_lists()?;
             self.packages.install(&self.programs, package, &self.out)?;
             self.programs.refresh_path(&self.platform);
-            let version = self
-                .programs
-                .tool_version(program, version_args)
-                .unwrap_or_default();
+            let version = self.programs.tool_version(program, version_args);
+            let version = version.as_ref().map_or("", Version::as_str);
             if self.programs.find(program).is_none() {
                 self.out.warn(&format!(
                     "{tool} installed, but not yet visible on PATH. Open a new terminal."
@@ -44,7 +42,7 @@ impl Context {
                     .record(tool, Status::Installed, "", "restart terminal for PATH");
             } else {
                 self.out.ok(&format!("{tool} {version} installed."));
-                self.out.record(tool, Status::Installed, &version, "");
+                self.out.record(tool, Status::Installed, version, "");
             }
             return Ok(());
         };
@@ -52,7 +50,7 @@ impl Context {
         let current = self
             .programs
             .tool_version(program, version_args)
-            .unwrap_or_else(|| "unknown".into());
+            .map_or_else(|| "unknown".into(), |version| version.to_string());
         self.out
             .ok(&format!("{tool} {current} found at {}", location.display()));
         if self.args.skip_updates {
@@ -147,7 +145,7 @@ impl Context {
         let new = self
             .programs
             .tool_version(program, version_args)
-            .unwrap_or_else(|| latest.clone());
+            .map_or_else(|| latest.clone(), |version| version.to_string());
         self.out.ok(&format!("{tool} updated: {current} -> {new}"));
         self.out
             .record(tool, Status::Updated, &new, &format!("was {current}"));

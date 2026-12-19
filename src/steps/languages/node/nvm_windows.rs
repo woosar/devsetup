@@ -6,8 +6,8 @@ use crate::programs::Programs;
 use crate::steps::languages::node::corepack::corepack;
 use crate::steps::languages::node::runner::Runner;
 use crate::steps::languages::node::shared::report_node;
-use crate::steps::languages::node::target::resolve_target;
-use crate::system;
+use crate::steps::languages::node::target::{NodeTarget, full_version};
+use crate::system::{self, Version};
 
 const NVM_WINDOWS_ID: &str = "CoreyButler.NVMforWindows";
 
@@ -18,25 +18,19 @@ fn nvm_windows(programs: &Programs, args: &[&str]) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn nvm_windows_installed(programs: &Programs) -> Vec<String> {
+fn nvm_windows_installed(programs: &Programs) -> Vec<Version> {
     // "nvm list" marks the active version with "*" and appends "(Currently using ...)".
     nvm_windows(programs, &["list"])
         .iter()
-        .filter_map(|line| system::first_version(line.trim_start_matches(['*', ' '])))
-        .filter(|version| version.split('.').count() == 3)
+        .filter_map(|line| Version::find_in(line.trim_start_matches(['*', ' '])))
+        .filter_map(|version| full_version(version.as_str()))
         .collect()
 }
 
-fn nvm_windows_active(programs: &Programs) -> String {
+fn nvm_windows_active(programs: &Programs) -> Option<Version> {
     nvm_windows(programs, &["current"])
         .iter()
-        .find_map(|line| {
-            let trimmed = line.trim().trim_start_matches('v');
-            (trimmed.split('.').count() == 3
-                && trimmed.split('.').all(|part| part.parse::<u64>().is_ok()))
-            .then(|| trimmed.to_string())
-        })
-        .unwrap_or_default()
+        .find_map(|line| full_version(line.trim().trim_start_matches('v')))
 }
 
 pub fn run_windows(ctx: &mut Context) -> Result<()> {
@@ -77,14 +71,14 @@ pub fn run_windows(ctx: &mut Context) -> Result<()> {
         let version = ctx
             .programs
             .tool_version("nvm", &["version"])
-            .unwrap_or_default();
+            .map_or_else(String::new, |version| version.to_string());
         ctx.out.ok(&format!("nvm {version} installed."));
         ctx.out.record("nvm", Status::Installed, &version, "");
     } else if !ctx.packages.is_installed(&ctx.programs, NVM_WINDOWS_ID) {
         let version = ctx
             .programs
             .tool_version("nvm", &["version"])
-            .unwrap_or_default();
+            .map_or_else(String::new, |version| version.to_string());
         ctx.out.ok(&format!("nvm {version} found"));
         ctx.out
             .info("nvm is not winget-managed; leaving the nvm binary itself alone.");
@@ -103,34 +97,39 @@ pub fn run_windows(ctx: &mut Context) -> Result<()> {
 
     ctx.out
         .phase(&format!("Node ({}) via nvm", ctx.args.node_version));
-    let target = match resolve_target(ctx) {
-        Some(version) => {
-            ctx.out
-                .info(&format!("Newest matching Node release: {version}"));
-            version
-        }
-        None => {
-            ctx.out
-                .warn("Could not reach nodejs.org; letting nvm resolve the version itself.");
-            ctx.args.node_version.clone()
-        }
-    };
+    let target = NodeTarget::resolve(ctx);
+    match &target {
+        NodeTarget::Release(version) => ctx
+            .out
+            .info(&format!("Newest matching Node release: {version}")),
+        NodeTarget::Requested(_) => ctx
+            .out
+            .warn("Could not reach nodejs.org; letting nvm resolve the version itself."),
+    }
     let installed = nvm_windows_installed(&ctx.programs);
     let active = nvm_windows_active(&ctx.programs);
     if !installed.is_empty() {
         ctx.out.info(&format!(
             "Installed Node versions: {}",
-            installed.join(", ")
+            installed
+                .iter()
+                .map(Version::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
     }
     ctx.out.info(&format!(
         "Active Node version: {}",
-        if active.is_empty() { "none" } else { &active }
+        active.as_ref().map_or("none", Version::as_str)
     ));
-    let have_target = installed.contains(&target);
+    let active_text = active.as_ref().map_or("", Version::as_str);
+    let have_target = installed.iter().any(|version| target.is(version));
 
-    if have_target && active == target {
-        report_node(ctx, &active, &target);
+    if active
+        .as_ref()
+        .is_some_and(|active| have_target && target.is(active))
+    {
+        report_node(ctx, active.as_ref(), &target);
     } else if have_target && ctx.args.skip_updates {
         ctx.out.skip(&format!(
             "Node {target} installed but not active; switch suppressed by --skip-updates."
@@ -138,7 +137,7 @@ pub fn run_windows(ctx: &mut Context) -> Result<()> {
         ctx.out.record(
             "Node",
             Status::Skipped,
-            &active,
+            active_text,
             &format!("target {target} not active"),
         );
     } else if ctx.dry_run() {
@@ -152,7 +151,7 @@ pub fn run_windows(ctx: &mut Context) -> Result<()> {
             Status::WouldUpdate
         };
         ctx.out
-            .record("Node", status, &active, &format!("-> {target}"));
+            .record("Node", status, active_text, &format!("-> {target}"));
     } else {
         if !elevated {
             ctx.out
@@ -162,10 +161,10 @@ pub fn run_windows(ctx: &mut Context) -> Result<()> {
         }
         if !have_target {
             ctx.programs
-                .run_logged(&ctx.out, "nvm", &["install", &target])?;
+                .run_logged(&ctx.out, "nvm", &["install", &target.to_string()])?;
             // nvm-windows reports a failed download in its text and still exits 0.
-            if target.starts_with(|character: char| character.is_ascii_digit())
-                && !nvm_windows_installed(&ctx.programs).contains(&target)
+            if let NodeTarget::Release(version) = &target
+                && !nvm_windows_installed(&ctx.programs).contains(version)
             {
                 ctx.out.fail(&format!(
                     "nvm install {target} did not produce an installed version."
@@ -177,21 +176,21 @@ pub fn run_windows(ctx: &mut Context) -> Result<()> {
         }
         // `nvm off` leaves the symlink unmanaged and makes `use` a silent no-op.
         ctx.programs.capture("nvm", &["on"]);
-        let use_version = if target.starts_with(|character: char| character.is_ascii_digit()) {
-            target.clone()
-        } else {
-            let mut all = nvm_windows_installed(&ctx.programs);
-            all.sort_by_key(|version| system::version_parts(version));
-            all.pop().unwrap_or(target.clone())
+        let wanted = match target {
+            NodeTarget::Release(_) => target,
+            NodeTarget::Requested(_) => nvm_windows_installed(&ctx.programs)
+                .into_iter()
+                .max()
+                .map_or(target, NodeTarget::Release),
         };
         ctx.programs
-            .run_logged(&ctx.out, "nvm", &["use", &use_version])?;
+            .run_logged(&ctx.out, "nvm", &["use", &wanted.to_string()])?;
         ctx.programs.refresh_path(&ctx.platform);
         let now = nvm_windows_active(&ctx.programs);
-        if now != use_version {
+        if !now.as_ref().is_some_and(|now| wanted.is(now)) {
             ctx.out.fail(&format!(
-                "Node {use_version} is installed but not active (active: {}).",
-                if now.is_empty() { "none" } else { &now }
+                "Node {wanted} is installed but not active (active: {}).",
+                now.as_ref().map_or("none", Version::as_str)
             ));
             if !elevated {
                 ctx.out.fail("Re-run this step from an elevated terminal.");
@@ -199,12 +198,12 @@ pub fn run_windows(ctx: &mut Context) -> Result<()> {
             ctx.out.record(
                 "Node",
                 Status::Failed,
-                &now,
-                &format!("nvm use {use_version} did not take"),
+                now.as_ref().map_or("", Version::as_str),
+                &format!("nvm use {wanted} did not take"),
             );
             return Ok(());
         }
-        report_node(ctx, &active, &now);
+        report_node(ctx, active.as_ref(), &wanted);
     }
 
     corepack(

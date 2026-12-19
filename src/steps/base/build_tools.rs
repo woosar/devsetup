@@ -77,7 +77,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
 fn gcc_version(programs: &Programs) -> String {
     programs
         .tool_version("gcc", &["--version"])
-        .unwrap_or_else(|| "unknown".into())
+        .map_or_else(|| "unknown".into(), |version| version.to_string())
 }
 
 fn run_windows(ctx: &mut Context) -> Result<()> {

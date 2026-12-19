@@ -4,7 +4,7 @@ use crate::context::Context;
 use crate::output::Status;
 use crate::steps::languages::dotnet::channel::Channel;
 use crate::steps::languages::dotnet::sdk::{channel_sdks, newest};
-use crate::system;
+use crate::system::{self, Version};
 
 pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
     let user_dir = ctx.platform.home.join(".dotnet");
@@ -32,7 +32,7 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
             "B) Installing .NET SDK {channel} into {}",
             user_dir.display()
         ));
-        let args = install_args(ctx, channel, latest.as_deref().ok());
+        let args = install_args(ctx, channel, latest.as_ref().ok());
         if ctx.dry_run() {
             ctx.out
                 .act(&format!("would run: dotnet-install.sh {}", args.join(" ")));
@@ -47,8 +47,7 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
         run_dotnet_install(ctx, &args)?;
         adopt_user_dotnet(ctx);
         let version = newest(&channel_sdks(&ctx.programs, channel))
-            .map(|(version, _)| version)
-            .unwrap_or_default();
+            .map_or_else(String::new, |(version, _)| version.to_string());
         ctx.out.ok(&format!("SDK {channel} installed ({version})."));
         ctx.out.record(
             "DotNet",
@@ -63,7 +62,8 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
         .ok(&format!("SDK {current} found at {}", location.display()));
     if ctx.args.skip_updates {
         ctx.out.skip("Update check suppressed by --skip-updates.");
-        ctx.out.record("DotNet", Status::Skipped, &current, "");
+        ctx.out
+            .record("DotNet", Status::Skipped, current.as_str(), "");
         return Ok(());
     }
     ctx.out
@@ -72,15 +72,16 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
         ctx.out.record(
             "DotNet",
             Status::Skipped,
-            &current,
+            current.as_str(),
             "release metadata unreachable",
         );
         return Ok(());
     };
-    if !system::newer_release(&latest, &current) {
+    if latest <= current {
         ctx.out
             .ok(&format!("SDK {channel} is up to date ({current})."));
-        ctx.out.record("DotNet", Status::UpToDate, &current, "");
+        ctx.out
+            .record("DotNet", Status::UpToDate, current.as_str(), "");
         return Ok(());
     }
     ctx.out
@@ -93,7 +94,7 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
         ctx.out.record(
             "DotNet",
             Status::Skipped,
-            &current,
+            current.as_str(),
             &format!("-> {latest} via system packages"),
         );
         return Ok(());
@@ -106,15 +107,14 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
         ctx.out.record(
             "DotNet",
             Status::WouldUpdate,
-            &current,
+            current.as_str(),
             &format!("-> {latest}"),
         );
         return Ok(());
     }
     run_dotnet_install(ctx, &args)?;
     let new = newest(&channel_sdks(&ctx.programs, channel))
-        .map(|(version, _)| version)
-        .unwrap_or_default();
+        .map_or_else(String::new, |(version, _)| version.to_string());
     ctx.out.ok(&format!("SDK updated: {current} -> {new}"));
     ctx.out
         .record("DotNet", Status::Updated, &new, &format!("was {current}"));
@@ -132,23 +132,23 @@ fn adopt_user_dotnet(ctx: &mut Context) {
     }
 }
 
-fn latest_sdk(ctx: &Context, channel: &Channel) -> Result<String> {
+fn latest_sdk(ctx: &Context, channel: &Channel) -> Result<Version> {
     let url = format!(
         "https://builds.dotnet.microsoft.com/dotnet/release-metadata/{}.0/releases.json",
         channel.major()
     );
     let metadata = ctx.http_json(&url)?;
-    metadata["latest-sdk"]
+    let latest = metadata["latest-sdk"]
         .as_str()
-        .map(str::to_string)
-        .context("release metadata has no latest-sdk")
+        .context("release metadata has no latest-sdk")?;
+    Ok(latest.parse()?)
 }
 
 /// `dotnet-install.sh` arguments: the exact version when the metadata named one, otherwise
 /// the channel (whose default quality is GA, so a preview channel needs `--quality preview`).
-fn install_args(ctx: &Context, channel: &Channel, version: Option<&str>) -> Vec<String> {
+fn install_args(ctx: &Context, channel: &Channel, version: Option<&Version>) -> Vec<String> {
     let mut args: Vec<String> = match version {
-        Some(version) => vec!["--version".into(), version.into()],
+        Some(version) => vec!["--version".into(), version.to_string()],
         None => vec!["--channel".into(), format!("{}.0", channel.major())],
     };
     if version.is_none() && channel.is_preview() {

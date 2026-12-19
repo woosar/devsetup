@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result};
 use crate::output::{Output, Reporter};
 use crate::programs::CommandOutput;
 use crate::programs::registry::{RegistryScope, registry_env, registry_value};
-use crate::system::{Platform, first_version};
+use crate::system::{Platform, Version};
 
 /// Finds and runs programs, with the search path and the environment every one of them gets.
 #[derive(Debug)]
@@ -356,9 +356,9 @@ impl Programs {
     }
 
     /// Runs `program args` and returns the first version in its output.
-    pub fn tool_version(&self, program: &str, args: &[&str]) -> Option<String> {
+    pub fn tool_version(&self, program: &str, args: &[&str]) -> Option<Version> {
         self.capture(program, args)
-            .and_then(|run| first_version(&run.combined()))
+            .and_then(|run| Version::find_in(&run.combined()))
     }
 }
 

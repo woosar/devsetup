@@ -8,8 +8,8 @@ use crate::programs::CommandOutput;
 use crate::steps::languages::node::corepack::corepack;
 use crate::steps::languages::node::runner::{Runner, nvm_shell};
 use crate::steps::languages::node::shared::{node_prerequisites, report_node};
-use crate::steps::languages::node::target::resolve_target;
-use crate::system;
+use crate::steps::languages::node::target::NodeTarget;
+use crate::system::{self, Version};
 
 fn nvm_dir(ctx: &Context) -> PathBuf {
     std::env::var_os("NVM_DIR")
@@ -26,24 +26,29 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
         .is_file()
         .then(|| nvm_shell(&ctx.programs, &dir, "nvm --version"))
         .flatten()
-        .and_then(|run| system::first_version(&run.stdout));
+        .and_then(|run| Version::find_in(&run.stdout));
     let latest = ctx.github_latest_tag("nvm-sh/nvm");
 
     match (&installed_version, &latest) {
         (Some(version), _) if ctx.args.skip_updates => {
             ctx.out
                 .ok(&format!("nvm {version} found in {}", dir.display()));
-            ctx.out.record("nvm", Status::Skipped, version, "");
+            ctx.out.record("nvm", Status::Skipped, version.as_str(), "");
         }
-        (Some(version), Ok(tag)) if system::same_version(version, tag) => {
+        (Some(version), Ok(tag)) if version.is_tagged(tag) => {
             ctx.out.ok(&format!("nvm {version} is up to date."));
-            ctx.out.record("nvm", Status::UpToDate, version, "");
+            ctx.out
+                .record("nvm", Status::UpToDate, version.as_str(), "");
         }
         (Some(version), Err(_)) => {
             ctx.out
                 .warn("Could not reach GitHub; cannot check for a newer nvm.");
-            ctx.out
-                .record("nvm", Status::Skipped, version, "GitHub unreachable");
+            ctx.out.record(
+                "nvm",
+                Status::Skipped,
+                version.as_str(),
+                "GitHub unreachable",
+            );
         }
         (_, Err(err)) => bail!("cannot determine the newest nvm release: {err:#}"),
         (current, Ok(tag)) => {
@@ -64,7 +69,7 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
                 ctx.out.record(
                     "nvm",
                     status,
-                    current.as_deref().unwrap_or_default(),
+                    current.as_ref().map_or("", Version::as_str),
                     &format!("-> {tag}"),
                 );
             } else {
@@ -100,37 +105,37 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
     }
     ctx.out
         .phase(&format!("Node ({}) via nvm", ctx.args.node_version));
-    let target = resolve_target(ctx).unwrap_or_else(|| ctx.args.node_version.clone());
+    let target = NodeTarget::resolve(ctx);
     ctx.out.info(&format!("Target Node version: {target}"));
     let active = nvm_shell(&ctx.programs, &dir, "nvm version default")
-        .and_then(|run| system::first_version(&run.stdout))
-        .unwrap_or_default();
+        .and_then(|run| Version::find_in(&run.stdout));
+    let active_text = active.as_ref().map_or("", Version::as_str);
     ctx.out.info(&format!(
         "Default Node version: {}",
-        if active.is_empty() { "none" } else { &active }
+        active.as_ref().map_or("none", Version::as_str)
     ));
 
-    if !active.is_empty() && system::same_version(&active, &target) {
-        report_node(ctx, &active, &active);
-    } else if !active.is_empty() && ctx.args.skip_updates {
+    if active.as_ref().is_some_and(|active| target.is(active)) {
+        report_node(ctx, active.as_ref(), &target);
+    } else if active.is_some() && ctx.args.skip_updates {
         ctx.out.skip("Node switch suppressed by --skip-updates.");
         ctx.out.record(
             "Node",
             Status::Skipped,
-            &active,
+            active_text,
             &format!("target {target}"),
         );
     } else if ctx.dry_run() {
         ctx.out.act(&format!(
             "would run: nvm install {target} && nvm alias default {target}"
         ));
-        let status = if active.is_empty() {
+        let status = if active.is_none() {
             Status::WouldInstall
         } else {
             Status::WouldUpdate
         };
         ctx.out
-            .record("Node", status, &active, &format!("-> {target}"));
+            .record("Node", status, active_text, &format!("-> {target}"));
     } else {
         ctx.out.info(&format!("nvm install {target}"));
         let run = nvm_shell(
@@ -146,8 +151,8 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
             bail!("nvm install {target} failed with exit code {}", run.code);
         }
         let now = nvm_shell(&ctx.programs, &dir, "nvm version default")
-            .and_then(|run| system::first_version(&run.stdout))
-            .unwrap_or(target);
+            .and_then(|run| Version::find_in(&run.stdout))
+            .map_or(target, NodeTarget::Release);
         // A build can install fine and still not start (e.g. a missing shared library).
         let check = nvm_shell(
             &ctx.programs,
@@ -161,10 +166,11 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
             ctx.out.fail(&format!(
                 "Node {now} is installed but does not start: {reason}"
             ));
-            ctx.out.record("Node", Status::Failed, &now, &reason);
+            ctx.out
+                .record("Node", Status::Failed, &now.to_string(), &reason);
             return Ok(());
         }
-        report_node(ctx, &active, &now);
+        report_node(ctx, active.as_ref(), &now);
     }
     corepack(ctx, &Runner::Nvm(dir), "")
 }
