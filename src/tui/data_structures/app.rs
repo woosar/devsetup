@@ -5,6 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::output::{Event, Record};
 use crate::runner::{CancelToken, Outcome, StepInfo};
+use crate::step::Step;
 use crate::tui::data_structures::{
     AppEvent, OptionValue, Plan, Purpose, RunOptions, SPECS, ScanState, StepReport, Tone,
     run_options, step_report,
@@ -69,8 +70,8 @@ pub enum StepState {
 
 /// A run: what it was started with and everything it reported so far.
 pub struct RunState {
-    /// The step ids the plan expects, shown before the run announces them.
-    pub expected: Vec<String>,
+    /// The steps the plan expects, shown before the run announces them.
+    pub expected: Vec<Step>,
     pub reports: Vec<StepReport>,
     pub outcome: Option<Result<Outcome, String>>,
     pub dry_run: bool,
@@ -111,7 +112,7 @@ pub struct App {
     pub restart_prompt: bool,
     /// This session was started by the restart it scheduled.
     pub resumed: bool,
-    queued: Option<(Vec<String>, Vec<String>)>,
+    queued: Option<(Vec<String>, Vec<Step>)>,
     scan_generation: u64,
     tx: Sender<AppEvent>,
     rx: Receiver<AppEvent>,
@@ -207,7 +208,7 @@ impl App {
         };
         run.ended = Some(Instant::now());
         self.exit_code = match &result {
-            Ok(outcome) => outcome.code,
+            Ok(outcome) => outcome.code(),
             Err(_) => 1,
         };
         run.outcome = Some(result);
@@ -270,10 +271,10 @@ impl App {
     }
 
     fn toggle_cursor_step(&mut self) {
-        let Some(id) = self.cursor_step().map(|step| step.id.clone()) else {
+        let Some(id) = self.cursor_step().map(StepInfo::id) else {
             return;
         };
-        self.plan.toggle(&id);
+        self.plan.toggle(id);
     }
 
     fn toggle_cursor_prerelease(&mut self) {
@@ -283,7 +284,7 @@ impl App {
         if self.plan.toggle_prerelease(&step) {
             self.scan_stale = true;
         } else {
-            self.message = Some(format!("{} has no prerelease track", step.id));
+            self.message = Some(format!("{} has no prerelease track", step.id()));
         }
     }
 
@@ -504,13 +505,13 @@ impl App {
         let args = [
             self.options.args(Purpose::Run),
             self.plan.prerelease_args(),
-            vec![ONLY_FLAG.into(), ids.join(",")],
+            vec![ONLY_FLAG.into(), Step::join_ids(&ids, ",")],
         ]
         .concat();
         self.begin(args, ids);
     }
 
-    fn begin(&mut self, args: Vec<String>, expected: Vec<String>) {
+    fn begin(&mut self, args: Vec<String>, expected: Vec<Step>) {
         if expected.is_empty() {
             self.message = Some("nothing to run".into());
             return;
@@ -591,10 +592,10 @@ impl RunState {
     }
 
     pub fn step_name(&self, index: usize) -> String {
-        let announced = self.reports.get(index).map(|report| report.id.as_str());
+        let announced = self.reports.get(index).map(|report| report.id);
         announced
-            .or(self.expected.get(index).map(String::as_str))
-            .unwrap_or("…")
+            .or(self.expected.get(index).copied())
+            .map_or("…", Step::id)
             .to_string()
     }
 
@@ -621,11 +622,11 @@ impl RunState {
         self.reports.last()
     }
 
-    pub fn failed_ids(&self) -> Vec<String> {
+    pub fn failed_ids(&self) -> Vec<Step> {
         self.reports
             .iter()
             .filter(|report| report.failed())
-            .map(|report| report.id.clone())
+            .map(|report| report.id)
             .collect()
     }
 
@@ -675,7 +676,7 @@ impl RunState {
 
     pub fn log(&self) -> Option<String> {
         let outcome = self.outcome.as_ref()?.as_ref().ok()?;
-        outcome.log.as_ref().map(|path| path.display().to_string())
+        outcome.log().map(|path| path.display().to_string())
     }
 
     pub fn error(&self) -> Option<&str> {

@@ -110,7 +110,7 @@ fn column_header() -> Line<'static> {
 fn step_row(plan: &Plan, step: &StepInfo, highlighted: bool) -> Line<'static> {
     let selected = plan.selected(step);
     let outcome = plan.outcome(step);
-    let checkbox = match (step.runs, selected) {
+    let checkbox = match (step.runs(), selected) {
         (false, _) => "[-]",
         (true, true) => "[x]",
         (true, false) => "[ ]",
@@ -126,11 +126,11 @@ fn step_row(plan: &Plan, step: &StepInfo, highlighted: bool) -> Line<'static> {
             format!("{checkbox} "),
             if selected { fg(Tone::Install) } else { dim() },
         ),
-        Span::styled(step.id.clone(), text_style),
+        Span::styled(step.id().id(), text_style),
         Span::styled(
             cell(
                 prerelease_mark(plan, step),
-                ID_WIDTH.saturating_sub(step.id.chars().count()),
+                ID_WIDTH.saturating_sub(step.id().id().chars().count()),
             ),
             fg(Tone::Update),
         ),
@@ -190,13 +190,13 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         return;
     };
     let mut lines = vec![
-        Line::from(Span::styled(step.label.clone(), bold(Tone::Plain))),
+        Line::from(Span::styled(step.label().to_string(), bold(Tone::Plain))),
         Line::from(Span::styled(
-            format!("{}   → for the full transcript", step.id),
+            format!("{}   → for the full transcript", step.id()),
             dim(),
         )),
     ];
-    if step.offers_prerelease {
+    if step.offers_prerelease() {
         let (track, tone) = if app.plan.prerelease(step) {
             ("prerelease (RC / preview)", Tone::Update)
         } else {
@@ -229,7 +229,7 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         )));
     }
     frame.render_widget(
-        Paragraph::new(lines).block(common::pane(format!("Details · {}", step.id), false)),
+        Paragraph::new(lines).block(common::pane(format!("Details · {}", step.id()), false)),
         area,
     );
 }

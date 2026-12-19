@@ -1,11 +1,12 @@
 mod context;
-mod data_structures;
 mod install;
 mod options;
 mod output;
 mod packages;
 mod programs;
 mod runner;
+mod step;
+mod steps;
 mod system;
 mod tui;
 

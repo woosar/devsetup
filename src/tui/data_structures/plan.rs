@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::runner::{Listing, StepInfo};
+use crate::step::Step;
 use crate::tui::data_structures::{Outcome, StepReport, Tone};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,8 +19,8 @@ pub enum ScanState {
 pub struct Plan {
     pub listing: Option<Listing>,
     pub reports: Vec<StepReport>,
-    pub deselected: BTreeSet<String>,
-    pub prerelease: BTreeSet<String>,
+    pub deselected: BTreeSet<Step>,
+    pub prerelease: BTreeSet<Step>,
     pub scan: ScanState,
 }
 
@@ -41,56 +42,54 @@ impl Plan {
     pub fn steps(&self) -> &[StepInfo] {
         self.listing
             .as_ref()
-            .map(|listing| listing.steps.as_slice())
+            .map(Listing::steps)
             .unwrap_or_default()
     }
 
     pub fn platform(&self) -> Option<&str> {
-        self.listing
-            .as_ref()
-            .map(|listing| listing.platform.as_str())
+        self.listing.as_ref().map(Listing::platform)
     }
 
     pub fn report(&self, step: &StepInfo) -> Option<&StepReport> {
-        self.reports.iter().find(|report| report.id == step.id)
+        self.reports.iter().find(|report| report.id == step.id())
     }
 
     pub fn selected(&self, step: &StepInfo) -> bool {
-        step.runs && !self.deselected.contains(&step.id)
+        step.runs() && !self.deselected.contains(&step.id())
     }
 
-    pub fn selected_ids(&self) -> Vec<String> {
+    pub fn selected_ids(&self) -> Vec<Step> {
         self.steps()
             .iter()
             .filter(|step| self.selected(step))
-            .map(|step| step.id.clone())
+            .map(StepInfo::id)
             .collect()
     }
 
-    pub fn toggle(&mut self, id: &str) {
-        if !self.deselected.remove(id) {
-            self.deselected.insert(id.to_string());
+    pub fn toggle(&mut self, step: Step) {
+        if !self.deselected.remove(&step) {
+            self.deselected.insert(step);
         }
     }
 
     pub fn set_all(&mut self, selected: bool) {
         self.deselected.clear();
         if !selected {
-            self.deselected = self.steps().iter().map(|step| step.id.clone()).collect();
+            self.deselected = self.steps().iter().map(StepInfo::id).collect();
         }
     }
 
     pub fn prerelease(&self, step: &StepInfo) -> bool {
-        step.offers_prerelease && self.prerelease.contains(&step.id)
+        step.offers_prerelease() && self.prerelease.contains(&step.id())
     }
 
     /// Flips the step between its stable and prerelease track; `false` when it has none.
     pub fn toggle_prerelease(&mut self, step: &StepInfo) -> bool {
-        if !step.offers_prerelease {
+        if !step.offers_prerelease() {
             return false;
         }
-        if !self.prerelease.remove(&step.id) {
-            self.prerelease.insert(step.id.clone());
+        if !self.prerelease.remove(&step.id()) {
+            self.prerelease.insert(step.id());
         }
         true
     }
@@ -98,29 +97,29 @@ impl Plan {
     /// `--prerelease a,b` for the steps that follow prereleases. The check needs it too:
     /// it changes what "latest" means.
     pub fn prerelease_args(&self) -> Vec<String> {
-        let ids: Vec<&str> = self.prerelease.iter().map(String::as_str).collect();
-        if ids.is_empty() {
+        let steps: Vec<Step> = self.prerelease.iter().copied().collect();
+        if steps.is_empty() {
             return Vec::new();
         }
-        vec![PRERELEASE_FLAG.into(), ids.join(",")]
+        vec![PRERELEASE_FLAG.into(), Step::join_ids(&steps, ",")]
     }
 
     /// `--skip a,b` for the steps the user switched off.
     pub fn selection_args(&self) -> Vec<String> {
-        let skipped: Vec<&str> = self
+        let skipped: Vec<Step> = self
             .steps()
             .iter()
-            .filter(|step| step.runs && !self.selected(step))
-            .map(|step| step.id.as_str())
+            .filter(|step| step.runs() && !self.selected(step))
+            .map(StepInfo::id)
             .collect();
         if skipped.is_empty() {
             return Vec::new();
         }
-        vec![SKIP_FLAG.into(), skipped.join(",")]
+        vec![SKIP_FLAG.into(), Step::join_ids(&skipped, ",")]
     }
 
     pub fn outcome(&self, step: &StepInfo) -> Outcome {
-        if !step.runs {
+        if !step.runs() {
             return Outcome::note("off with these options", Tone::Dim);
         }
         let report = self.report(step).map(StepReport::outcome);

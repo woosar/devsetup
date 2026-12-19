@@ -1,4 +1,5 @@
 use crate::output::{Event, LineKind, Record};
+use crate::step::Step;
 use crate::tui::data_structures::Tone;
 
 /// One line a step printed, kept for the screen.
@@ -9,9 +10,9 @@ pub struct OutputLine {
 }
 
 /// Everything one step reported, in order.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct StepReport {
-    pub id: String,
+    pub id: Step,
     pub label: String,
     pub lines: Vec<OutputLine>,
     pub records: Vec<Record>,
@@ -99,7 +100,8 @@ pub fn absorb(reports: &mut Vec<StepReport>, event: Event) {
         Event::Step { id, label, .. } => reports.push(StepReport {
             id,
             label,
-            ..StepReport::default()
+            lines: Vec::new(),
+            records: Vec::new(),
         }),
         Event::Line { kind, text } => push_to_last(reports, |report| {
             report.lines.push(OutputLine { kind, text })
@@ -180,7 +182,7 @@ mod tests {
                 text: "before any step".into(),
             },
             Event::Step {
-                id: "git".into(),
+                id: Step::Git,
                 label: "Git (+ curl)".into(),
                 total: 2,
             },
@@ -191,7 +193,7 @@ mod tests {
             record("Git", Status::UpToDate, "2.43.0", ""),
             record("curl", Status::UpToDate, "8.5.0", ""),
             Event::Step {
-                id: "uv".into(),
+                id: Step::Uv,
                 label: "uv".into(),
                 total: 2,
             },
@@ -210,7 +212,7 @@ mod tests {
             .into_iter()
             .for_each(|event| absorb(&mut reports, event));
         assert_eq!(reports.len(), 2);
-        assert_eq!(reports[0].id, "git");
+        assert_eq!(reports[0].id, Step::Git);
         assert_eq!(reports[0].records.len(), 2);
         assert_eq!(reports[0].lines.len(), 1);
         assert_eq!(reports[1].actions().count(), 1);

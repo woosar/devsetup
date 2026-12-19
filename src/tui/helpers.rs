@@ -275,7 +275,7 @@ mod tests {
                     text: number.to_string(),
                 });
             }
-            Ok(Outcome { code: 0, log: None })
+            Ok(Outcome::new(0, None))
         });
         let _ = tx.send(AppEvent::RunDone(result));
         drop(tx);

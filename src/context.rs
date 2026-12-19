@@ -13,6 +13,7 @@ use crate::programs::Programs;
 use crate::system::{self, Platform};
 
 /// Everything a step needs: the options, the platform, output, programs, and network access.
+#[derive(Debug)]
 pub struct Context {
     pub args: CliArgs,
     pub platform: Platform,

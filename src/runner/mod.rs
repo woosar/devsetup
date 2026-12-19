@@ -5,7 +5,6 @@ mod listing;
 mod outcome;
 mod prepared;
 mod refused;
-mod steps;
 
 pub use cancel_token::CancelToken;
 pub use command_line::run;

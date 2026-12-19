@@ -26,19 +26,23 @@ pub fn run(args: Vec<String>) -> Result<i32> {
 }
 
 fn print_listing(listing: Listing) -> i32 {
-    println!("steps on {}:", listing.platform);
-    for step in &listing.steps {
-        let marker = if step.runs { "*" } else { " " };
-        let track = if step.offers_prerelease { "[pre]" } else { "" };
-        println!("  {marker} {:16} {track:5} {}", step.id, step.label);
+    println!("steps on {}:", listing.platform());
+    for step in listing.steps() {
+        let marker = if step.runs() { "*" } else { " " };
+        let track = if step.offers_prerelease() {
+            "[pre]"
+        } else {
+            ""
+        };
+        println!("  {marker} {:16} {track:5} {}", step.id(), step.label());
     }
     println!("\n(* = runs with the current options, [pre] = offers --prerelease)");
     0
 }
 
 fn print_log_path(outcome: Outcome) -> i32 {
-    if let Some(log) = &outcome.log {
+    if let Some(log) = outcome.log() {
         println!("  Full log: {}", log.display());
     }
-    outcome.code
+    outcome.code()
 }
