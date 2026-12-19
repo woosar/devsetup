@@ -1,7 +1,7 @@
-mod emulator;
+mod terminals;
 // The folder is named after the step it is about.
 #[allow(clippy::module_inception)]
 mod theme;
-mod windows_terminal;
+mod windows;
 
 pub use theme::ThemeStep;
