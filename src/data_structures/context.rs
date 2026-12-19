@@ -19,8 +19,6 @@ pub struct Context {
     http: ureq::Agent,
     /// Set once `apt-get update` ran, so it happens at most once per run.
     pub apt_refreshed: bool,
-    /// Set once a full system upgrade ran; Arch packages are then current by definition.
-    pub system_upgraded: bool,
 }
 
 impl Context {
@@ -37,7 +35,6 @@ impl Context {
             package_manager,
             http: config.into(),
             apt_refreshed: false,
-            system_upgraded: false,
         }
     }
 

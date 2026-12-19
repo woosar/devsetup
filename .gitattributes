@@ -1,2 +1,5 @@
+# LF everywhere, also in checkouts on Windows.
+* text=auto eol=lf
+
 # Embedded byte-for-byte into devsetup (include_str!); never convert.
 assets/** -text
