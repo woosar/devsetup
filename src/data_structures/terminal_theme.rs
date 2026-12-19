@@ -5,7 +5,6 @@ use anyhow::{Context as _, Result};
 
 use crate::context::Context;
 use crate::data_structures::windows_theme;
-use crate::install;
 use crate::options::palette::{ANSI_NAMES, Palette, rgb};
 use crate::output::Status;
 use crate::programs;
@@ -140,7 +139,7 @@ fn write_file(ctx: &Context, path: &Path, content: &str) -> Result<bool> {
         fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
-    install::write_if_changed(ctx, path, content, "terminal theme")
+    ctx.write_if_changed(path, content, "terminal theme")
 }
 
 fn read(path: &Path) -> String {

@@ -5,7 +5,6 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs;
@@ -67,7 +66,7 @@ fn persist_windows_path(ctx: &mut Context) -> Result<()> {
     else {
         return Ok(());
     };
-    if let Err(error) = install::ensure_user_path(ctx, &dir) {
+    if let Err(error) = ctx.ensure_user_path(&dir) {
         ctx.out.fail(&format!(
             "protoc is installed in {} but could not be added to PATH: {error:#}",
             dir.display()

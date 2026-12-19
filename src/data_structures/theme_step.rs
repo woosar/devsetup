@@ -115,7 +115,7 @@ fn shell_theme(ctx: &mut Context, palette: &Palette) -> Result<()> {
     Ok(())
 }
 
-/// Like `install::ensure_file`, but without a backup: the file is generated, never edited.
+/// Like `Context::ensure_file`, but without a backup: the file is generated, never edited.
 fn write_generated(ctx: &mut Context, tool: &str, path: &Path, content: &str) -> Result<()> {
     let existing = fs::read_to_string(path).ok();
     if existing.as_deref() == Some(content) {

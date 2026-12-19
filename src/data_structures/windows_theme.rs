@@ -5,7 +5,6 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::{Map, Value, json};
 
 use crate::context::Context;
-use crate::install;
 use crate::options::palette::Palette;
 use crate::output::Status;
 use crate::packages::PackageManager;
@@ -171,7 +170,7 @@ fn theme_settings_file(ctx: &Context, path: &PathBuf, palette: &Palette) -> Resu
         fs::create_dir_all(parent)?;
     }
     let text = serde_json::to_string_pretty(&themed)? + "\n";
-    install::write_if_changed(ctx, path, &text, "Windows Terminal color scheme")
+    ctx.write_if_changed(path, &text, "Windows Terminal color scheme")
 }
 
 /// Windows Terminal accepts comments and trailing commas; serde_json does not.

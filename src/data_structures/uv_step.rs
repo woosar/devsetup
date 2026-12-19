@@ -4,7 +4,6 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs;
@@ -72,12 +71,12 @@ impl Step for UvStep {
             && PackageManager::Winget.is_installed(WINGET_ID)
         {
             ctx.out.info("Install method: winget.");
-            return install::ensure_system_package(ctx, "uv", WINGET_ID, "uv", &["--version"]);
+            return ctx.ensure_system_package("uv", WINGET_ID, "uv", &["--version"]);
         }
         if ctx.platform.is_linux() && system::system_owned(&location) {
             ctx.out.info("Install method: system package.");
             let package = "uv";
-            return install::ensure_system_package(ctx, "uv", package, "uv", &["--version"]);
+            return ctx.ensure_system_package("uv", package, "uv", &["--version"]);
         }
 
         ctx.out.info("Install method: standalone installer.");

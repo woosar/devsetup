@@ -5,7 +5,6 @@ use anyhow::{Context as _, Result, bail};
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::programs;
 use crate::system::{self, Platform};
@@ -155,7 +154,7 @@ impl Step for KubeStep {
         ctx.out.phase("shell completions");
         completions(ctx)?;
         ctx.out.phase("split kubeconfig (~/.kube/config.d)");
-        if install::skip_config(ctx, "kubeconfig", "~/.kube layout") {
+        if ctx.skip_config("kubeconfig", "~/.kube layout") {
             return Ok(());
         }
         kubeconfig(ctx)?;
@@ -163,7 +162,7 @@ impl Step for KubeStep {
         let zshrc = ctx.platform.home.join(".zshrc");
         if zshrc.is_file() && ctx.platform.home.join(".oh-my-zsh").is_dir() {
             ctx.out.phase("oh-my-zsh plugins (kubectl, helm)");
-            install::add_omz_plugins(ctx, &zshrc, &["kubectl", "helm"])?;
+            ctx.add_omz_plugins(&zshrc, &["kubectl", "helm"])?;
         }
         Ok(())
     }

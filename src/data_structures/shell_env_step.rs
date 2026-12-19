@@ -5,7 +5,6 @@ use anyhow::Result;
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::options::{CliArgs, THEME_SLUGS};
 use crate::output::Status;
 use crate::system::Platform;
@@ -227,7 +226,7 @@ fn update_rc(ctx: &mut Context, path: &Path, shell: Shell) -> Result<()> {
     } else {
         "devsetup block"
     };
-    install::write_if_changed(ctx, path, &text, reason)?;
+    ctx.write_if_changed(path, &text, reason)?;
     let status = if ctx.dry_run() {
         Status::WouldUpdate
     } else {

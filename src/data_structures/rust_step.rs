@@ -4,7 +4,6 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs;
@@ -37,7 +36,7 @@ impl Step for RustStep {
     fn run(&self, ctx: &mut Context) -> Result<()> {
         let toolchain = toolchain(ctx);
         // rustc links through the system C toolchain (cc, ld).
-        install::ensure_prerequisites(ctx, "Rust (linker)", &["build-essential"], &["base-devel"])?;
+        ctx.ensure_prerequisites("Rust (linker)", &["build-essential"], &["base-devel"])?;
         ctx.out
             .phase("A) Checking whether the Rust toolchain is installed");
         let Some(rustup) = programs::find_program("rustup") else {

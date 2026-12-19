@@ -5,7 +5,6 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::programs;
 use crate::system::{self, Platform};
@@ -45,8 +44,8 @@ impl Step for ZshStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        install::ensure_system_package(ctx, "zsh", "zsh", "zsh", &["--version"])?;
-        if !install::skip_config(ctx, "login shell", "login shell") {
+        ctx.ensure_system_package("zsh", "zsh", "zsh", &["--version"])?;
+        if !ctx.skip_config("login shell", "login shell") {
             login_shell(ctx)?;
         }
 
@@ -57,28 +56,26 @@ impl Step for ZshStep {
             .map(PathBuf::from)
             .unwrap_or_else(|| omz_dir.join("custom"));
         ctx.out.phase("oh-my-zsh");
-        install::ensure_git_checkout(
-            ctx,
+        ctx.ensure_git_checkout(
             "oh-my-zsh",
             "https://github.com/ohmyzsh/ohmyzsh.git",
             &omz_dir,
         )?;
         ctx.out.phase("powerlevel10k");
         let p10k_dir = custom_dir.join("themes").join("powerlevel10k");
-        install::ensure_git_checkout(
-            ctx,
+        ctx.ensure_git_checkout(
             "powerlevel10k",
             "https://github.com/romkatv/powerlevel10k.git",
             &p10k_dir,
         )?;
 
         ctx.out.phase("~/.zshrc");
-        if !install::skip_config(ctx, "zshrc", "~/.zshrc") {
+        if !ctx.skip_config("zshrc", "~/.zshrc") {
             zshrc(ctx, &omz_dir)?;
         }
         ctx.out.phase("~/.p10k.zsh (prompt configuration)");
         let p10k_path = ctx.platform.home.join(".p10k.zsh");
-        install::ensure_file(ctx, "p10k config", &p10k_path, P10K_CONFIG)?;
+        ctx.ensure_file("p10k config", &p10k_path, P10K_CONFIG)?;
 
         ctx.out.phase("Nerd Font (prompt icons)");
         nerd_font(ctx)
@@ -254,7 +251,7 @@ fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
             changes.insert(0, "rebuilt from the oh-my-zsh template");
         }
         let reason = changes.join(", ");
-        install::write_if_changed(ctx, &path, &text, &reason)?;
+        ctx.write_if_changed(&path, &text, &reason)?;
         let status = if ctx.dry_run() {
             Status::WouldUpdate
         } else {
@@ -262,7 +259,7 @@ fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
         };
         ctx.out.record("zshrc", status, "", &reason);
     }
-    install::add_omz_plugins(ctx, &path, &["git"])
+    ctx.add_omz_plugins(&path, &["git"])
 }
 
 /// Points the first `ZSH_THEME=` line at powerlevel10k (or adds one before oh-my-zsh is

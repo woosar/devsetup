@@ -7,7 +7,6 @@ use serde_json::Value;
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs;
@@ -274,7 +273,7 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
 fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
     let user_dir = ctx.platform.home.join(".dotnet");
     // .NET aborts at start-up without ICU, which minimal systems lack.
-    install::ensure_prerequisites(ctx, ".NET", &["libicu-dev"], &["icu"])?;
+    ctx.ensure_prerequisites(".NET", &["libicu-dev"], &["icu"])?;
     adopt_user_dotnet(ctx);
 
     ctx.out

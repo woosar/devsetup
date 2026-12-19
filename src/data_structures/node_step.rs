@@ -5,7 +5,6 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs::{self, CommandOutput};
@@ -181,7 +180,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
         ctx.out
             .record("nvm", Status::Skipped, &version, "not winget-managed");
     } else {
-        install::ensure_system_package(ctx, "nvm", NVM_WINDOWS_ID, "nvm", &["version"])?;
+        ctx.ensure_system_package("nvm", NVM_WINDOWS_ID, "nvm", &["version"])?;
     }
 
     programs::refresh_path(&ctx.platform);
@@ -386,7 +385,7 @@ fn nvm_shell(dir: &Path, script: &str) -> Option<CommandOutput> {
 
 /// Official Node builds link libatomic, which minimal Debian/Ubuntu systems lack.
 fn node_prerequisites(ctx: &mut Context) -> Result<()> {
-    install::ensure_prerequisites(ctx, "Node", &["libatomic1"], &[])
+    ctx.ensure_prerequisites("Node", &["libatomic1"], &[])
 }
 
 fn run_nvm_sh(ctx: &mut Context) -> Result<()> {

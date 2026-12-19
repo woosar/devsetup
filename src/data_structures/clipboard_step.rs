@@ -2,7 +2,6 @@ use anyhow::Result;
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::system::Platform;
 
 /// xclip, so piped output can go to the clipboard (`... | clip`, the alias lives in the
@@ -23,6 +22,6 @@ impl Step for ClipboardStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        install::ensure_system_package(ctx, "xclip", "xclip", "xclip", &["-version"])
+        ctx.ensure_system_package("xclip", "xclip", "xclip", &["-version"])
     }
 }

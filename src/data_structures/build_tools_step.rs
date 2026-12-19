@@ -5,7 +5,6 @@ use serde_json::Value;
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs;
@@ -82,7 +81,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
         ctx.out.record("Build", Status::WouldInstall, "", package);
         return Ok(());
     }
-    install::ensure_package_lists(ctx)?;
+    ctx.ensure_package_lists()?;
     manager.install(package, &ctx.out)?;
     programs::refresh_path(&ctx.platform);
     let gcc = gcc_version();

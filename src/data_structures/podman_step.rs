@@ -2,7 +2,6 @@ use anyhow::Result;
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs;
@@ -31,13 +30,7 @@ impl Step for PodmanStep {
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
         if ctx.platform.is_linux() {
-            return install::ensure_system_package(
-                ctx,
-                "Podman",
-                "podman",
-                "podman",
-                &["--version"],
-            );
+            return ctx.ensure_system_package("Podman", "podman", "podman", &["--version"]);
         }
 
         let winget = PackageManager::Winget;
@@ -99,7 +92,7 @@ impl Step for PodmanStep {
             }
             return Ok(());
         }
-        install::ensure_system_package(ctx, "Podman", WINGET_ID, "podman", &["--version"])
+        ctx.ensure_system_package("Podman", WINGET_ID, "podman", &["--version"])
     }
 }
 

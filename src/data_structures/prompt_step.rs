@@ -5,7 +5,6 @@ use anyhow::Result;
 
 use crate::context::Context;
 use crate::data_structures::Step;
-use crate::install;
 use crate::options::THEME_SLUGS;
 use crate::output::Status;
 use crate::programs;
@@ -38,13 +37,7 @@ impl Step for PromptStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        install::ensure_system_package(
-            ctx,
-            "oh-my-posh",
-            OH_MY_POSH_ID,
-            "oh-my-posh",
-            &["version"],
-        )?;
+        ctx.ensure_system_package("oh-my-posh", OH_MY_POSH_ID, "oh-my-posh", &["version"])?;
 
         ctx.out.phase("oh-my-posh theme");
         let theme = ctx
@@ -53,7 +46,7 @@ impl Step for PromptStep {
             .join(".config")
             .join("ohmyposh")
             .join("powerlevel10k_lean.omp.json");
-        install::ensure_file(ctx, "omp theme", &theme, THEME)?;
+        ctx.ensure_file("omp theme", &theme, THEME)?;
 
         ctx.out.phase(&format!("{MODULE} module"));
         let shells: Vec<&str> = ["powershell", "pwsh"]
@@ -75,7 +68,7 @@ impl Step for PromptStep {
                 continue;
             };
             ctx.out.info(&format!("{shell}: {}", path.display()));
-            install::ensure_file(ctx, &format!("{shell} profile"), &path, &profile())?;
+            ctx.ensure_file(&format!("{shell} profile"), &path, &profile())?;
         }
         Ok(())
     }
