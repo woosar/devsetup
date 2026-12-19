@@ -302,6 +302,16 @@ fn plan_while_editing() {
 }
 
 #[test]
+fn plan_with_a_wrong_value() {
+    let mut driver = Driver::checked();
+    driver.edit_node_version();
+    driver.press_times(KeyCode::Backspace, 6);
+    driver.type_text("22");
+    driver.press(KeyCode::Enter);
+    driver.assert_screen("plan_wrong_value");
+}
+
+#[test]
 fn plan_with_a_message() {
     let mut driver = Driver::checked();
     driver.press(KeyCode::Char('p'));

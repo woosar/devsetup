@@ -2,6 +2,7 @@ use crate::options::palette::Palette;
 use crate::options::{RunMode, THEME_SLUGS};
 use crate::tui::options::option_value::Switch;
 use crate::tui::options::run_option::{OptionScope, RunOption};
+use crate::tui::options::text_kind::TextKind;
 
 /// Every option the plan screen offers, in screen order.
 #[derive(Debug, Clone)]
@@ -32,11 +33,21 @@ impl RunOptions {
             RunOption::flag("corepack + pnpm", "--no-corepack", On),
             RunOption::flag("zsh login shell · linux", "--no-chsh", On),
             RunOption::flag("kube scaffold contexts", "--no-kube-scaffold", On),
-            RunOption::text("node version", "--node-version", "latest"),
-            RunOption::text("dotnet channel", "--dotnet-channel", "latest"),
-            RunOption::text("min protoc", "--min-protoc", "33.0"),
+            RunOption::text(
+                "node version",
+                "--node-version",
+                TextKind::NodeVersion,
+                "latest",
+            ),
+            RunOption::text(
+                "dotnet channel",
+                "--dotnet-channel",
+                TextKind::DotNetChannel,
+                "latest",
+            ),
+            RunOption::text("min protoc", "--min-protoc", TextKind::Version, "33.0"),
             RunOption::choice("terminal theme", "--theme", &THEME_SLUGS, theme),
-            RunOption::text("log dir", "--log-dir", "").only_for_runs(),
+            RunOption::text("log dir", "--log-dir", TextKind::Directory, "").only_for_runs(),
         ])
     }
 
@@ -99,7 +110,7 @@ mod tests {
     fn inverted_flags_and_values_are_passed_when_changed() {
         let mut options = options();
         options.0[ASPIRE].change();
-        options.0[NODE_VERSION].set_text("lts");
+        options.0[NODE_VERSION].set_text("lts").unwrap();
         assert_eq!(
             options.args(Purpose::Run),
             ["--no-aspire", "--node-version", "lts"]
@@ -110,12 +121,13 @@ mod tests {
     fn the_command_line_knows_every_option() {
         for mut option in options().0 {
             if let OptionChange::NeedsText(_) = option.change() {
-                option.set_text(match option.label() {
+                let text = match option.label() {
                     "node version" => "lts",
                     "dotnet channel" => "10",
                     "min protoc" => "34.0",
                     _ => "logs",
-                });
+                };
+                option.set_text(text).unwrap();
             }
             let args = option.args();
             assert!(!args.is_empty(), "{}", option.label());
@@ -148,7 +160,7 @@ mod tests {
         let mut options = options();
         options.toggle_dry_run();
         assert_eq!(options.mode(), RunMode::DryRun);
-        options.0[LOG_DIR].set_text("/tmp/logs");
+        options.0[LOG_DIR].set_text("/tmp/logs").unwrap();
         assert!(options.args(Purpose::Check).is_empty());
         assert_eq!(
             options.args(Purpose::Run),

@@ -1,3 +1,5 @@
+use crate::tui::options::text_kind::TextKind;
+
 /// An option's value, together with what it can be changed to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OptionValue {
@@ -5,7 +7,11 @@ pub enum OptionValue {
     /// screen reads "Aspire CLI", on by default.
     Flag { default: Switch, now: Switch },
     /// Any text, passed when it differs from its default.
-    Text { default: &'static str, now: String },
+    Text {
+        kind: TextKind,
+        default: &'static str,
+        now: String,
+    },
     /// One of a fixed list. It starts on what the last run applied (else on the first one) and
     /// is passed when changed from that.
     Choice {

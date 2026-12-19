@@ -1,4 +1,5 @@
 use crate::tui::options::option_value::{OptionValue, Switch};
+use crate::tui::options::text_kind::TextKind;
 
 /// One option of the command line, as the screen offers it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,9 +42,14 @@ impl RunOption {
     }
 
     #[must_use]
-    pub fn text(label: &'static str, flag: &'static str, default: &'static str) -> Self {
+    pub fn text(
+        label: &'static str,
+        flag: &'static str,
+        kind: TextKind,
+        default: &'static str,
+    ) -> Self {
         let now = default.to_string();
-        Self::new(label, flag, OptionValue::Text { default, now })
+        Self::new(label, flag, OptionValue::Text { kind, default, now })
     }
 
     /// Starts on the first choice if `saved` is none of them.
@@ -124,12 +130,17 @@ impl RunOption {
         OptionChange::Changed(self.scope)
     }
 
-    /// Sets the text of an option that takes one.
-    pub fn set_text(&mut self, text: &str) {
+    /// Sets the text of an option that takes one. A wrong text changes nothing; the error says
+    /// what is wrong with it.
+    pub fn set_text(&mut self, text: &str) -> Result<(), String> {
         match &mut self.value {
-            OptionValue::Text { now, .. } => *now = text.into(),
+            OptionValue::Text { kind, now, .. } => {
+                kind.check(text)?;
+                *now = text.into();
+            }
             OptionValue::Flag { .. } | OptionValue::Choice { .. } => {}
         }
+        Ok(())
     }
 
     /// The command-line words for it; nothing while it has its default.
@@ -137,7 +148,7 @@ impl RunOption {
     pub fn args(&self) -> Vec<String> {
         match &self.value {
             OptionValue::Flag { default, now } if now != default => vec![self.flag.into()],
-            OptionValue::Text { default, now } if now != default && !now.is_empty() => {
+            OptionValue::Text { default, now, .. } if now != default && !now.is_empty() => {
                 vec![self.flag.into(), now.clone()]
             }
             OptionValue::Choice { start, now, .. } if now != start => {

@@ -141,16 +141,22 @@ impl App {
         }
     }
 
+    /// Takes over the typed text. If it is wrong, the field stays open and says why.
     fn commit_edit(&mut self) {
-        let Focus::Editing(text) = std::mem::replace(&mut self.focus, Focus::Options) else {
+        let Focus::Editing(text) = &self.focus else {
             return;
         };
         let Some(option) = self.options.get_mut(self.option_cursor) else {
             return;
         };
-        option.set_text(text.trim());
-        let scope = option.scope();
-        self.option_changed(scope);
+        match option.set_text(text.trim()) {
+            Ok(()) => {
+                let scope = option.scope();
+                self.focus = Focus::Options;
+                self.option_changed(scope);
+            }
+            Err(reason) => self.message = Some(reason),
+        }
     }
 
     fn run_plan(&mut self) -> Option<Effect> {
@@ -374,6 +380,29 @@ mod tests {
             result: Ok(Outcome::new(0, None)),
         });
         assert!(!app.plan().is_checking());
+    }
+
+    #[test]
+    fn a_wrong_value_keeps_the_field_open() {
+        let mut app = listed_app();
+        press(&mut app, KeyCode::Tab);
+        (0..9).for_each(|_| drop(press(&mut app, KeyCode::Down)));
+        press(&mut app, KeyCode::Enter);
+        (0..6).for_each(|_| drop(press(&mut app, KeyCode::Backspace)));
+        press(&mut app, KeyCode::Char('2'));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(*app.focus(), Focus::Editing("2".into()));
+        assert!(app.message().is_some_and(|text| text.contains("'lts'")));
+        assert!(app.plan_args().is_empty());
+
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(app.message(), None);
+        "lts"
+            .chars()
+            .for_each(|character| drop(press(&mut app, KeyCode::Char(character))));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(*app.focus(), Focus::Options);
+        assert_eq!(app.plan_args(), ["--node-version", "lts"]);
     }
 
     #[test]
