@@ -54,7 +54,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
             ctx.out.skip("Update check suppressed by --skip-updates.");
             ctx.out.record("WSL", Status::Skipped, &version, "");
         }
-        Some(version) if ctx.args.prerelease(Step::Wsl.id()) => {
+        Some(version) if ctx.args.prerelease(Step::Wsl) => {
             ctx.out.ok(&format!("WSL {version} present."));
             ctx.out.phase("B) Checking for a newer WSL pre-release");
             update_prerelease(ctx, &version)?;

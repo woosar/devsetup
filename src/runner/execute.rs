@@ -87,7 +87,7 @@ fn run_each(
             break;
         }
         let label = step.label(ctx);
-        ctx.out.step(step.id(), index + 1, total, &label);
+        ctx.out.step(step, index + 1, total, &label);
         if let Err(err) = run_step(step, ctx) {
             ctx.out.fail(&format!("{err:#}"));
             ctx.out

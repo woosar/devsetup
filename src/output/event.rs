@@ -1,4 +1,5 @@
 use crate::output::Record;
+use crate::step::Step;
 
 /// What a line of output is, by the marker the console shows in front of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,7 +19,7 @@ pub enum LineKind {
 #[derive(Debug, Clone)]
 pub enum Event {
     Step {
-        id: String,
+        id: Step,
         label: String,
         total: usize,
     },

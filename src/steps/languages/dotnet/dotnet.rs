@@ -8,7 +8,7 @@ use crate::steps::languages::dotnet::sdk_linux::sdk_linux;
 use crate::steps::languages::dotnet::sdk_windows::sdk_windows;
 
 pub fn label(ctx: &Context) -> String {
-    let track = if ctx.args.prerelease(Step::DotNet.id()) {
+    let track = if ctx.args.prerelease(Step::DotNet) {
         "preview/RC"
     } else {
         "stable"
@@ -30,7 +30,7 @@ pub fn label(ctx: &Context) -> String {
 /// `dotnet-install.sh`, which behaves the same on every distro; a distro SDK that already
 /// provides the channel is left to the system package manager.
 pub fn run(ctx: &mut Context) -> Result<()> {
-    let prerelease = ctx.args.prerelease(Step::DotNet.id());
+    let prerelease = ctx.args.prerelease(Step::DotNet);
     let channel = resolve_channel(ctx, prerelease)?;
     ctx.out.info(&format!(
         "Channel '{}' resolves to .NET {channel}.",

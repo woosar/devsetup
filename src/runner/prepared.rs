@@ -22,10 +22,7 @@ pub fn select(args: &CliArgs, steps: &[Step]) -> Vec<Step> {
         .iter()
         .copied()
         .filter(|step| step.wanted(args))
-        .filter(|step| {
-            args.selects(step.id())
-                || (step.always_runs() && !args.skip.iter().any(|id| id == step.id()))
-        })
+        .filter(|step| args.selects(*step) || (step.always_runs() && !args.skip.contains(step)))
         .collect()
 }
 
@@ -54,30 +51,59 @@ pub fn prepare(args: CliArgs, target: OutputTarget) -> Result<Prepared> {
         .into_iter()
         .filter(|step| step.supports(&platform))
         .collect();
-    let known: Vec<&str> = steps.iter().map(|step| step.id()).collect();
-    for id in args.only.iter().chain(&args.skip) {
-        if !known.contains(&id.as_str()) {
-            bail!(
-                "unknown step '{id}' for this platform; available: {}",
-                known.join(", ")
-            );
-        }
-    }
-    let offering: Vec<&str> = steps
+    if let Some(step) = args
+        .only
         .iter()
+        .chain(&args.skip)
+        .find(|step| !steps.contains(step))
+    {
+        bail!(
+            "unknown step '{step}' for this platform; available: {}",
+            Step::join_ids(&steps, ", ")
+        );
+    }
+    let offering: Vec<Step> = steps
+        .iter()
+        .copied()
         .filter(|step| step.offers_prerelease(&platform))
-        .map(|step| step.id())
         .collect();
-    for id in args.prerelease.iter().filter(|id| *id != "all") {
-        if !offering.contains(&id.as_str()) {
-            bail!(
-                "step '{id}' has no prerelease track on this platform; available: {}",
-                offering.join(", ")
-            );
-        }
+    if let Some(step) = args
+        .prerelease
+        .named()
+        .iter()
+        .find(|step| !offering.contains(step))
+    {
+        bail!(
+            "step '{step}' has no prerelease track on this platform; available: {}",
+            Step::join_ids(&offering, ", ")
+        );
     }
     Ok(Prepared {
         ctx: Context::new(args, platform, Reporter::new(output), programs),
         steps,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn selected(options: &[&str]) -> Vec<Step> {
+        let options = options.iter().map(|option| option.to_string()).collect();
+        let args = CliArgs::parse(options).unwrap().unwrap();
+        select(&args, &Step::ALL)
+    }
+
+    #[test]
+    fn the_shell_config_runs_unless_it_is_switched_off() {
+        assert_eq!(selected(&["--only", "git"]), [Step::Git, Step::ShellEnv]);
+        assert!(!selected(&["--skip", "shell-env"]).contains(&Step::ShellEnv));
+        assert_eq!(selected(&["--only", "git", "--no-config"]), [Step::Git]);
+    }
+
+    #[test]
+    fn the_system_upgrade_is_opt_in() {
+        assert!(!selected(&[]).contains(&Step::SystemUpgrade));
+        assert!(selected(&["--system-upgrade"]).contains(&Step::SystemUpgrade));
+    }
 }

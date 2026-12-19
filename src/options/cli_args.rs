@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::options::palette;
+use crate::options::{PrereleaseSteps, palette};
+use crate::step::{Step, UnknownStep};
 
 const USAGE: &str = "\
 usage: devsetup [options]
@@ -61,22 +62,18 @@ chsh) call sudo themselves; everything else installs into your home directory.
 
 exit codes: 0 = success, 1 = a step failed, 2 = prerequisites missing";
 
-/// `--prerelease all`.
-const ALL: &str = "all";
-
 #[derive(Debug)]
 pub struct CliArgs {
     pub list: bool,
-    pub only: Vec<String>,
-    pub skip: Vec<String>,
+    pub only: Vec<Step>,
+    pub skip: Vec<Step>,
     pub dry_run: bool,
     pub skip_updates: bool,
     pub force: bool,
     /// Tools only: no config files, rc edits or login-shell change.
     pub no_config: bool,
     pub system_upgrade: bool,
-    /// Step ids that follow prereleases; `all` means every step that offers them.
-    pub prerelease: Vec<String>,
+    pub prerelease: PrereleaseSteps,
     pub node_version: String,
     pub dotnet_channel: String,
     pub min_protoc: String,
@@ -108,7 +105,7 @@ impl CliArgs {
             force: false,
             no_config: false,
             system_upgrade: false,
-            prerelease: Vec::new(),
+            prerelease: PrereleaseSteps::default(),
             node_version: "latest".into(),
             dotnet_channel: "latest".into(),
             min_protoc: "33.0".into(),
@@ -130,14 +127,17 @@ impl CliArgs {
             match arg.as_str() {
                 "-h" | "--help" => return Ok(None),
                 "--list" => parsed.list = true,
-                "--only" => parsed.only = split_list(&value("--only")?),
-                "--skip" => parsed.skip = split_list(&value("--skip")?),
+                "--only" => parsed.only = parse_steps(&value("--only")?)?,
+                "--skip" => parsed.skip = parse_steps(&value("--skip")?)?,
                 "--dry-run" => parsed.dry_run = true,
                 "--skip-updates" => parsed.skip_updates = true,
                 "--force" => parsed.force = true,
                 "--no-config" | "--tools-only" => parsed.no_config = true,
                 "--system-upgrade" => parsed.system_upgrade = true,
-                "--prerelease" => parsed.prerelease = split_list(&value("--prerelease")?),
+                "--prerelease" => {
+                    parsed.prerelease =
+                        PrereleaseSteps::from_ids(&split_list(&value("--prerelease")?))?
+                }
                 "--node-version" => parsed.node_version = value("--node-version")?,
                 "--dotnet-channel" => parsed.dotnet_channel = value("--dotnet-channel")?,
                 "--min-protoc" => parsed.min_protoc = value("--min-protoc")?,
@@ -166,12 +166,12 @@ impl CliArgs {
         Ok(Some(parsed))
     }
 
-    /// Whether the step with this id was selected by `--only` / `--skip`.
-    pub fn selects(&self, step_id: &str) -> bool {
+    /// Whether the step was selected by `--only` / `--skip`.
+    pub fn selects(&self, step: Step) -> bool {
         if !self.only.is_empty() {
-            return self.only.iter().any(|id| id == step_id);
+            return self.only.contains(&step);
         }
-        !self.skip.iter().any(|id| id == step_id)
+        !self.skip.contains(&step)
     }
 
     /// The theme `--theme` picked, else the last applied one, else Osaka Jade.
@@ -183,10 +183,14 @@ impl CliArgs {
             .unwrap_or(&palette::OSAKA_JADE)
     }
 
-    /// Whether the step with this id follows prereleases (`--prerelease`).
-    pub fn prerelease(&self, step_id: &str) -> bool {
-        self.prerelease.iter().any(|id| id == step_id || id == ALL)
+    /// Whether the step follows prereleases (`--prerelease`).
+    pub fn prerelease(&self, step: Step) -> bool {
+        self.prerelease.includes(step)
     }
+}
+
+fn parse_steps(value: &str) -> Result<Vec<Step>, UnknownStep> {
+    split_list(value).iter().map(|id| id.parse()).collect()
 }
 
 fn split_list(value: &str) -> Vec<String> {
@@ -209,8 +213,27 @@ mod tests {
                 .unwrap()
         };
         let some = parse("dotnet,Rust");
-        assert!(some.prerelease("dotnet") && some.prerelease("rust") && !some.prerelease("wsl"));
-        assert!(parse("all").prerelease("wsl"));
+        assert!(some.prerelease(Step::DotNet) && some.prerelease(Step::Rust));
+        assert!(!some.prerelease(Step::Wsl));
+        assert!(parse("all").prerelease(Step::Wsl));
+    }
+
+    #[test]
+    fn only_and_skip_take_step_ids() {
+        let parse = |option: &str, value: &str| CliArgs::parse(vec![option.into(), value.into()]);
+        let only = parse("--only", "git, Shell-Env").unwrap().unwrap();
+        assert_eq!(only.only, [Step::Git, Step::ShellEnv]);
+        assert!(only.selects(Step::Git) && !only.selects(Step::Uv));
+        let skip = parse("--skip", "podman").unwrap().unwrap();
+        assert!(!skip.selects(Step::Podman) && skip.selects(Step::PodmanDesktop));
+    }
+
+    #[test]
+    fn an_unknown_step_is_an_error_in_every_option() {
+        for option in ["--only", "--skip", "--prerelease"] {
+            let error = CliArgs::parse(vec![option.into(), "git,gti".into()]).unwrap_err();
+            assert!(error.to_string().starts_with("unknown step 'gti'"));
+        }
     }
 
     #[test]

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::output::{Event, LineKind, Output, Record, Status};
+use crate::step::Step;
 use crate::system::{user_name, utc_timestamp};
 
 /// What a run says and the per-tool result table. Every line also goes to the run log, so the
@@ -94,11 +95,11 @@ impl Reporter {
         self.emit(None, &self.paint("36", &rule), &rule);
     }
 
-    pub fn step(&self, id: &str, number: usize, total: usize, label: &str) {
+    pub fn step(&self, id: Step, number: usize, total: usize, label: &str) {
         let rule = "-".repeat(RULE_WIDTH);
         let title = format!("  STEP {number}/{total}: {label}");
         let event = Event::Step {
-            id: id.to_string(),
+            id,
             label: label.to_string(),
             total,
         };
@@ -251,7 +252,7 @@ mod tests {
         let (events, received) = mpsc::channel();
         let mut out = Reporter::new(Arc::new(Output::new(OutputTarget::Channel(events))));
         out.banner("not for the screen");
-        out.step("git", 1, 1, "Git");
+        out.step(Step::Git, 1, 1, "Git");
         out.ok("found");
         out.record("Git", Status::UpToDate, "2.51.0", "");
         drop(out);

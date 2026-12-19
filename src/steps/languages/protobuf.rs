@@ -6,6 +6,7 @@ use anyhow::{Result, bail};
 use crate::context::Context;
 use crate::output::Status;
 use crate::programs::Programs;
+use crate::step::Step;
 use crate::system;
 
 const WINGET_ID: &str = "Google.Protobuf";
@@ -299,8 +300,10 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
     }
 
     ctx.out.phase("B) Checking for the newest protobuf release");
-    let release =
-        ctx.github_release("protocolbuffers/protobuf", ctx.args.prerelease("protobuf"))?;
+    let release = ctx.github_release(
+        "protocolbuffers/protobuf",
+        ctx.args.prerelease(Step::Protobuf),
+    )?;
     let tag = release["tag_name"].as_str().unwrap_or_default();
     let latest = tag.trim_start_matches('v').to_string();
     ctx.out.info(&format!("Newest release: {latest}"));

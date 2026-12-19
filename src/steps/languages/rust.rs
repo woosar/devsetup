@@ -6,6 +6,7 @@ use crate::context::Context;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs::Programs;
+use crate::step::Step;
 use crate::system;
 
 const WINGET_ID: &str = "Rustlang.Rustup";
@@ -205,7 +206,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 
 /// `beta` is Rust's release-candidate train; it becomes the next stable six weeks later.
 fn toolchain(ctx: &Context) -> &'static str {
-    if ctx.args.prerelease("rust") {
+    if ctx.args.prerelease(Step::Rust) {
         "beta"
     } else {
         "stable"

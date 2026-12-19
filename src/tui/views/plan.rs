@@ -126,11 +126,11 @@ fn step_row(plan: &Plan, step: &StepInfo, highlighted: bool) -> Line<'static> {
             format!("{checkbox} "),
             if selected { fg(Tone::Install) } else { dim() },
         ),
-        Span::styled(step.id.clone(), text_style),
+        Span::styled(step.id.id(), text_style),
         Span::styled(
             cell(
                 prerelease_mark(plan, step),
-                ID_WIDTH.saturating_sub(step.id.chars().count()),
+                ID_WIDTH.saturating_sub(step.id.id().chars().count()),
             ),
             fg(Tone::Update),
         ),
