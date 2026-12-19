@@ -4,5 +4,6 @@
 mod config_files;
 mod git_checkout;
 mod omz_plugins;
+mod system_package;
 mod system_packages;
 mod user_path;
