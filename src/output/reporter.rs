@@ -160,12 +160,7 @@ impl Reporter {
             prefixed(" ", version),
             prefixed(" — ", detail)
         ));
-        let record = Record {
-            tool: tool.into(),
-            status,
-            version: version.into(),
-            detail: detail.into(),
-        };
+        let record = Record::new(tool, status, version, detail);
         self.output.publish(Event::Record(record.clone()));
         self.results.push(record);
     }
@@ -181,9 +176,9 @@ impl Reporter {
                 .max()
                 .unwrap_or(0)
         };
-        let tool_width = width(|row| &row.tool, "Tool");
-        let status_width = width(|row| row.status.label(), "Status");
-        let version_width = width(|row| &row.version, "Version");
+        let tool_width = width(Record::tool, "Tool");
+        let status_width = width(|row| row.status().label(), "Status");
+        let version_width = width(Record::version, "Version");
 
         self.plain("");
         self.plain(&format!(
@@ -197,17 +192,19 @@ impl Reporter {
             "-".repeat(version_width)
         ));
         for row in &self.results {
-            let status = format!("{:status_width$}", row.status.label());
-            let colored = match row.status {
+            let status = format!("{:status_width$}", row.status().label());
+            let colored = match row.status() {
                 Status::Failed => self.paint("31", &status),
                 Status::Installed | Status::Updated => self.paint("32", &status),
                 Status::WouldInstall | Status::WouldUpdate => self.paint("33", &status),
-                _ => status.clone(),
+                Status::UpToDate | Status::Skipped => status.clone(),
             };
             let line = |status: &str| {
                 format!(
                     "  {:tool_width$}  {status}  {:version_width$}  {}",
-                    row.tool, row.version, row.detail
+                    row.tool(),
+                    row.version(),
+                    row.detail()
                 )
             };
             self.emit(None, line(&colored).trim_end(), line(&status).trim_end());
@@ -216,16 +213,17 @@ impl Reporter {
         let failed = self
             .results
             .iter()
-            .filter(|row| row.status == Status::Failed)
+            .filter(|row| row.status() == Status::Failed)
             .count();
         let changed = self
             .results
             .iter()
-            .filter(|row| matches!(row.status, Status::Installed | Status::Updated))
+            .filter(|row| matches!(row.status(), Status::Installed | Status::Updated))
             .count();
         (changed, failed)
     }
 
+    #[must_use]
     fn paint(&self, code: &str, text: &str) -> String {
         if self.color {
             format!("\x1b[{code}m{text}\x1b[0m")
@@ -235,6 +233,7 @@ impl Reporter {
     }
 }
 
+#[must_use]
 fn prefixed(prefix: &str, text: &str) -> String {
     if text.is_empty() {
         String::new()
@@ -269,7 +268,7 @@ mod tests {
             .map(|event| match event {
                 Event::Step { id, .. } => format!("step {id}"),
                 Event::Line { kind, text } => format!("{kind:?} {text}"),
-                Event::Record(record) => format!("record {}", record.tool),
+                Event::Record(record) => format!("record {}", record.tool()),
             })
             .collect();
         assert_eq!(seen, ["step git", "Ok found", "record Git"]);

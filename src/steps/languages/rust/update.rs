@@ -93,6 +93,6 @@ fn run_rustup(ctx: &Context, args: &[&str]) -> Result<UpdateOutcome> {
     Ok(if run.success() {
         UpdateOutcome::Done
     } else {
-        UpdateOutcome::Failed(format!("rustup {} exit {}", args.join(" "), run.code))
+        UpdateOutcome::Failed(format!("rustup {} exit {}", args.join(" "), run.code()))
     })
 }

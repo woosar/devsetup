@@ -61,7 +61,7 @@ pub fn completions(ctx: &mut Context) -> Result<()> {
                 continue;
             };
             fs::create_dir_all(&bash_dir)?;
-            fs::write(path, run.stdout)?;
+            fs::write(path, run.stdout())?;
         }
         written.push(format!("{program} (bash)"));
     }

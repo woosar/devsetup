@@ -10,6 +10,7 @@ pub enum PackageManager {
 }
 
 impl PackageManager {
+    #[must_use]
     pub fn for_platform(platform: &Platform) -> Self {
         match platform.os() {
             Os::Windows => Self::Winget,
@@ -24,6 +25,7 @@ impl PackageManager {
         }
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Winget => "winget",
@@ -33,6 +35,7 @@ impl PackageManager {
     }
 
     /// The command that brings system packages up to date, for advice in messages.
+    #[must_use]
     pub fn upgrade_hint(self) -> &'static str {
         match self {
             Self::Winget => "winget upgrade --all",

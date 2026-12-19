@@ -143,7 +143,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
                 "--norestart",
             ],
         )?;
-        finish_install(ctx, run.code)?;
+        finish_install(ctx, run.code())?;
         return Ok(());
     }
 
@@ -265,7 +265,7 @@ fn vswhere(ctx: &Context, filter: &[&str]) -> Vec<VsInstance> {
     else {
         return Vec::new();
     };
-    match serde_json::from_str::<Value>(&run.stdout) {
+    match serde_json::from_str::<Value>(run.stdout()) {
         Ok(Value::Array(instances)) => instances.into_iter().map(VsInstance).collect(),
         _ => Vec::new(),
     }

@@ -103,7 +103,7 @@ fn theme_files(ctx: &mut Context, palette: &Palette, files: Vec<PathBuf>) -> Res
         (true, true) => Status::WouldUpdate,
         (true, false) => Status::Updated,
     };
-    ctx.out.record(WT_TOOL, status, "", palette.name);
+    ctx.out.record(WT_TOOL, status, "", palette.name());
     Ok(())
 }
 
@@ -125,8 +125,11 @@ fn theme_settings_file(ctx: &Context, path: &Path, palette: &Palette) -> Result<
         .with_context(|| format!("cannot read {} as JSON", path.display()))?;
     let themed = themed_settings(settings.clone(), palette)?;
     if themed == settings {
-        ctx.out
-            .ok(&format!("{} already uses {}", path.display(), palette.name));
+        ctx.out.ok(&format!(
+            "{} already uses {}",
+            path.display(),
+            palette.name()
+        ));
         return Ok(false);
     }
     if original.contains("//") || original.contains("/*") {

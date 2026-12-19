@@ -7,7 +7,7 @@ use crate::steps::shell::theme::terminals::config_files::read;
 
 pub fn kitty_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, String)>> {
     let dir = home.join(".config/kitty");
-    let theme_name = format!("{}.conf", palette.slug);
+    let theme_name = format!("{}.conf", palette.slug());
     let config = dir.join("kitty.conf");
     let include = format!("include {theme_name}");
     let current = read(&config);
@@ -26,19 +26,19 @@ pub fn kitty_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, Strin
 #[must_use]
 fn kitty_theme(palette: &Palette) -> String {
     let entries: String = palette
-        .ansi
+        .ansi()
         .iter()
         .enumerate()
         .map(|(index, color)| format!("color{index} {color}\n"))
         .collect();
     format!(
         "# {} — written by devsetup\nforeground {}\nbackground {}\ncursor {}\ncursor_text_color {}\nselection_foreground {}\nselection_background {}\n{entries}",
-        palette.name,
-        palette.foreground,
-        palette.background,
-        palette.cursor,
-        palette.background,
-        palette.selection_foreground,
-        palette.selection_background
+        palette.name(),
+        palette.foreground(),
+        palette.background(),
+        palette.cursor(),
+        palette.background(),
+        palette.selection_foreground(),
+        palette.selection_background()
     )
 }

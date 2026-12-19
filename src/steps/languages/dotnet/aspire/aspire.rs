@@ -24,7 +24,7 @@ fn warn_about_workload(ctx: &Context) {
         .programs
         .capture("dotnet", &["workload", "list"])
         .is_some_and(|run| {
-            run.stdout
+            run.stdout()
                 .lines()
                 .any(|line| line.trim_start().starts_with("aspire "))
         });

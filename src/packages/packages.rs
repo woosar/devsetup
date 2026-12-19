@@ -26,6 +26,7 @@ impl Packages {
         }
     }
 
+    #[must_use]
     pub fn manager(&self) -> PackageManager {
         self.manager
     }
@@ -35,13 +36,13 @@ impl Packages {
         match self.manager {
             PackageManager::Winget => self
                 .winget_list(programs, package)
-                .is_some_and(|run| run.code == 0),
+                .is_some_and(|run| run.success()),
             PackageManager::Apt => programs
                 .capture("dpkg-query", &["-W", "-f=${Status}", package])
-                .is_some_and(|run| run.stdout.contains("install ok installed")),
+                .is_some_and(|run| run.stdout().contains("install ok installed")),
             PackageManager::Pacman => programs
                 .capture("pacman", &["-Q", package])
-                .is_some_and(|run| run.code == 0),
+                .is_some_and(|run| run.success()),
         }
     }
 
@@ -50,12 +51,12 @@ impl Packages {
             PackageManager::Winget => self.winget_versions(programs, package).0,
             PackageManager::Apt => programs
                 .capture("dpkg-query", &["-W", "-f=${Version}", package])
-                .filter(|run| run.code == 0)
-                .map(|run| run.stdout.trim().to_string()),
+                .filter(CommandOutput::success)
+                .map(|run| run.stdout().trim().to_string()),
             PackageManager::Pacman => programs
                 .capture("pacman", &["-Q", package])
-                .filter(|run| run.code == 0)
-                .and_then(|run| run.stdout.split_whitespace().nth(1).map(str::to_string)),
+                .filter(CommandOutput::success)
+                .and_then(|run| run.stdout().split_whitespace().nth(1).map(str::to_string)),
         }
     }
 
@@ -65,7 +66,7 @@ impl Packages {
             PackageManager::Winget => self.winget_versions(programs, package).1,
             PackageManager::Apt => programs
                 .capture("apt-cache", &["policy", package])?
-                .stdout
+                .stdout()
                 .lines()
                 .find_map(|line| {
                     line.trim()
@@ -75,7 +76,7 @@ impl Packages {
                 .filter(|candidate| candidate != "(none)"),
             PackageManager::Pacman => programs
                 .capture("pacman", &["-Si", package])?
-                .stdout
+                .stdout()
                 .lines()
                 .find_map(|line| {
                     let (key, value) = line.split_once(':')?;
@@ -96,12 +97,12 @@ impl Packages {
             // upgrade instead of reporting one. `winget list` is read-only and shows an
             // "Available" column exactly when a newer version exists.
             PackageManager::Winget => match self.winget_list(programs, package) {
-                Some(run) if run.code == 0 => self.winget_versions(programs, package).1.is_some(),
-                Some(run) if run.code == WINGET_NO_APP_FOUND => false,
+                Some(run) if run.success() => self.winget_versions(programs, package).1.is_some(),
+                Some(run) if run.code() == WINGET_NO_APP_FOUND => false,
                 Some(run) => {
                     out.warn(&format!(
                         "winget list returned unexpected code {} for {package}; assuming current",
-                        run.code
+                        run.code()
                     ));
                     false
                 }
@@ -120,11 +121,11 @@ impl Packages {
                             "dpkg",
                             &["--compare-versions", &available, "gt", &installed],
                         )
-                        .is_some_and(|run| run.code == 0)
+                        .is_some_and(|run| run.success())
                 } else {
                     programs
                         .capture("vercmp", &[&available, &installed])
-                        .is_some_and(|run| run.stdout.trim() == "1")
+                        .is_some_and(|run| run.stdout().trim() == "1")
                 }
             }
         }
@@ -205,11 +206,11 @@ impl Packages {
     ) -> (Option<String>, Option<String>) {
         let Some(run) = self
             .winget_list(programs, package)
-            .filter(|run| run.code == 0)
+            .filter(CommandOutput::success)
         else {
             return (None, None);
         };
-        let lines: Vec<String> = system::clean_lines(&run.stdout);
+        let lines: Vec<String> = system::clean_lines(run.stdout());
         let Some(header_index) = lines
             .iter()
             .position(|line| line.trim_start().starts_with("Name") && line.contains("Version"))
@@ -276,25 +277,26 @@ impl Packages {
             "--disable-interactivity",
         ]);
         let run = programs.run_logged(out, "winget", &full)?;
-        if run.code == 0 {
+        if run.success() {
             return Ok(());
         }
         // winget's own code for any installer failure says nothing; the installer's log does.
-        let installer_log = system::clean_lines(&run.stdout).iter().find_map(|line| {
+        let installer_log = system::clean_lines(run.stdout()).iter().find_map(|line| {
             line.trim()
                 .strip_prefix("Installer log is available at:")
                 .map(|path| path.trim().to_string())
         });
-        match (run.code, installer_log) {
+        match (run.code(), installer_log) {
             (WINGET_INSTALLER_FAILED, Some(log)) => bail!("the installer failed (see {log})"),
             (WINGET_INSTALLER_FAILED, None) => {
-                bail!("the installer failed (winget code {})", run.code)
+                bail!("the installer failed (winget code {})", run.code())
             }
             (code, _) => bail!("winget exited with code {code}"),
         }
     }
 }
 
+#[must_use]
 fn winget_query<'a>(command: &'a str, package: &'a str) -> [&'a str; 6] {
     [
         command,
@@ -315,8 +317,9 @@ fn run_root(programs: &Programs, args: &[&str], out: &Reporter) -> Result<()> {
         ("sudo", args.to_vec())
     };
     out.info(&format!("{program} {}", rest.join(" ")));
-    match programs.run_attached(program, &rest)? {
-        CommandOutput { code: 0, .. } => Ok(()),
-        CommandOutput { code, .. } => bail!("{} exited with code {code}", args[0]),
+    let run = programs.run_attached(program, &rest)?;
+    if !run.success() {
+        bail!("{} exited with code {}", args[0], run.code());
     }
+    Ok(())
 }

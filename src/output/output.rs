@@ -33,6 +33,7 @@ impl Output {
     }
 
     /// Whether a screen draws the output instead of the console.
+    #[must_use]
     pub fn on_screen(&self) -> bool {
         match self.target {
             OutputTarget::Console => false,

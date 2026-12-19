@@ -125,7 +125,7 @@ fn run_pnpm_installer(ctx: &Context) -> Result<()> {
             .run_attached("sh", &[&script.to_string_lossy()])?
     };
     if !run.success() {
-        bail!("the pnpm installer failed with exit code {}", run.code);
+        bail!("the pnpm installer failed with exit code {}", run.code());
     }
     Ok(())
 }

@@ -658,7 +658,7 @@ impl RunState {
     }
 
     pub fn changed(&self) -> bool {
-        !self.dry_run && self.records().any(|(_, record)| record.status.changes())
+        !self.dry_run && self.records().any(|(_, record)| record.status().changes())
     }
 
     pub fn tones(&self) -> Vec<Tone> {
@@ -681,7 +681,7 @@ impl RunState {
     pub fn notes(&self) -> Vec<String> {
         self.records()
             .filter(|(_, record)| record.needs_new_shell())
-            .map(|(_, record)| format!("{}: {}", record.tool, record.detail))
+            .map(|(_, record)| format!("{}: {}", record.tool(), record.detail()))
             .collect()
     }
 
@@ -715,7 +715,7 @@ impl Filter {
     fn keeps(self, record: &Record) -> bool {
         match self {
             Filter::All => true,
-            Filter::Changed => record.status.changes(),
+            Filter::Changed => record.status().changes(),
             Filter::Failed => record.tone() == Tone::Fail,
         }
     }

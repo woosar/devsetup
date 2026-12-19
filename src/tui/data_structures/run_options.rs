@@ -99,7 +99,7 @@ impl OptionSpec {
             OptionKind::Value { default, .. } => OptionValue::Value(default.into()),
             OptionKind::Choice { choices, .. } => {
                 let saved = saved_theme
-                    .map(|palette| palette.slug)
+                    .map(|palette| palette.slug())
                     .filter(|slug| choices.contains(slug));
                 OptionValue::Value(saved.unwrap_or(choices[0]).into())
             }

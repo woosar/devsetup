@@ -41,7 +41,7 @@ fn switch_node(ctx: &mut Context, active: Option<&Version>, target: NodeTarget) 
     if !run.success() {
         bail!(
             "mise use -g node@{target} failed with exit code {}",
-            run.code
+            run.code()
         );
     }
     let now = global_node(&ctx.programs).map_or(target, NodeTarget::Release);
@@ -52,5 +52,5 @@ fn switch_node(ctx: &mut Context, active: Option<&Version>, target: NodeTarget) 
 fn global_node(programs: &Programs) -> Option<Version> {
     programs
         .capture("mise", &["current", "node"])
-        .and_then(|run| Version::find_in(&run.stdout))
+        .and_then(|run| Version::find_in(run.stdout()))
 }

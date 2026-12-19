@@ -19,7 +19,7 @@ pub fn wsl_local_app_data(programs: &Programs) -> Option<PathBuf> {
         )
         .filter(|run| run.success())?;
     let windows = windows
-        .stdout
+        .stdout()
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.contains('%'))?
@@ -27,5 +27,5 @@ pub fn wsl_local_app_data(programs: &Programs) -> Option<PathBuf> {
     let linux = programs
         .capture("wslpath", &["-u", &windows])
         .filter(|run| run.success())?;
-    Some(PathBuf::from(linux.stdout.trim())).filter(|path| path.is_dir())
+    Some(PathBuf::from(linux.stdout().trim())).filter(|path| path.is_dir())
 }

@@ -32,7 +32,7 @@ impl Context {
                 &["clone", "--depth=1", url, &dir_text],
             )?;
             if !run.success() {
-                bail!("git clone of {url} failed with exit code {}", run.code);
+                bail!("git clone of {url} failed with exit code {}", run.code());
             }
             let head = git_head(&self.programs, dir);
             self.out
@@ -63,7 +63,7 @@ impl Context {
                 "git",
                 &["-C", &dir_text, "rev-list", "--count", "HEAD..@{u}"],
             )
-            .and_then(|run| run.stdout.trim().parse::<u64>().ok())
+            .and_then(|run| run.stdout().trim().parse::<u64>().ok())
             .unwrap_or(0);
         if behind == 0 {
             self.out.ok(&format!("{tool} is up to date ({head})."));
@@ -108,6 +108,6 @@ fn git_head(programs: &Programs, dir: &Path) -> String {
             "git",
             &["-C", &dir.to_string_lossy(), "rev-parse", "--short", "HEAD"],
         )
-        .map(|run| run.stdout.trim().to_string())
+        .map(|run| run.stdout().trim().to_string())
         .unwrap_or_default()
 }

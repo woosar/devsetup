@@ -2,17 +2,17 @@ use crate::system::Environment;
 
 /// A terminal colour scheme: the 16 ANSI colours in ANSI order (black, red, green, yellow,
 /// blue, magenta, cyan, white, then the bright eight) plus the colours around them.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Palette {
-    pub name: &'static str,
+    name: &'static str,
     /// File-name form of `name`, e.g. `osaka-jade`.
-    pub slug: &'static str,
-    pub background: &'static str,
-    pub foreground: &'static str,
-    pub cursor: &'static str,
-    pub selection_background: &'static str,
-    pub selection_foreground: &'static str,
-    pub ansi: [&'static str; 16],
+    slug: &'static str,
+    background: &'static str,
+    foreground: &'static str,
+    cursor: &'static str,
+    selection_background: &'static str,
+    selection_foreground: &'static str,
+    ansi: [&'static str; 16],
 }
 
 /// Omarchy's osaka-jade `colors.toml`, mapped the way Omarchy's terminal templates map it:
@@ -133,6 +133,7 @@ pub const SLUGS: [&str; 6] = [
 ];
 
 /// The theme with this slug, matched case-insensitively.
+#[must_use]
 pub fn find(slug: &str) -> Option<&'static Palette> {
     PALETTES
         .into_iter()
@@ -157,10 +158,54 @@ pub const ANSI_NAMES: [&str; 8] = [
 const CONSOLE_ORDER: [usize; 16] = [0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15];
 
 impl Palette {
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// File-name form of `name`, e.g. `osaka-jade`.
+    #[must_use]
+    pub fn slug(&self) -> &'static str {
+        self.slug
+    }
+
+    #[must_use]
+    pub fn background(&self) -> &'static str {
+        self.background
+    }
+
+    #[must_use]
+    pub fn foreground(&self) -> &'static str {
+        self.foreground
+    }
+
+    #[must_use]
+    pub fn cursor(&self) -> &'static str {
+        self.cursor
+    }
+
+    #[must_use]
+    pub fn selection_background(&self) -> &'static str {
+        self.selection_background
+    }
+
+    #[must_use]
+    pub fn selection_foreground(&self) -> &'static str {
+        self.selection_foreground
+    }
+
+    /// The 16 ANSI colours in order.
+    #[must_use]
+    pub fn ansi(&self) -> [&'static str; 16] {
+        self.ansi
+    }
+
+    #[must_use]
     pub fn normal(&self, index: usize) -> &'static str {
         self.ansi[index]
     }
 
+    #[must_use]
     pub fn bright(&self, index: usize) -> &'static str {
         self.ansi[index + 8]
     }
@@ -168,6 +213,7 @@ impl Palette {
     /// OSC escape sequences that recolour the terminal they are printed to, whatever the
     /// emulator: the 16 ANSI colours (OSC 4), foreground (10), background (11), cursor (12).
     /// `esc` and `bel` are how the target script spells ESC and BEL.
+    #[must_use]
     pub fn osc(&self, esc: &str, bel: &str) -> String {
         let indexed = self
             .ansi
@@ -187,12 +233,14 @@ impl Palette {
     }
 
     /// The 16 colours as the Windows console `ColorTable00..15` registry values.
+    #[must_use]
     pub fn console_table(&self) -> [u32; 16] {
         CONSOLE_ORDER.map(|ansi| console_dword(self.ansi[ansi]))
     }
 }
 
 /// `#RRGGBB` as (r, g, b).
+#[must_use]
 pub fn rgb(hex: &str) -> (u8, u8, u8) {
     let channel = |range: std::ops::Range<usize>| {
         u8::from_str_radix(hex.trim_start_matches('#').get(range).unwrap_or("0"), 16).unwrap_or(0)
@@ -201,12 +249,14 @@ pub fn rgb(hex: &str) -> (u8, u8, u8) {
 }
 
 /// `#RRGGBB` as X11's `rgb:rr/gg/bb`, the colour form every OSC-capable terminal reads.
+#[must_use]
 fn xrgb(hex: &str) -> String {
     let (r, g, b) = rgb(hex);
     format!("rgb:{r:02x}/{g:02x}/{b:02x}")
 }
 
 /// `#RRGGBB` as the console's `0x00BBGGRR`.
+#[must_use]
 fn console_dword(hex: &str) -> u32 {
     let (r, g, b) = rgb(hex);
     u32::from(b) << 16 | u32::from(g) << 8 | u32::from(r)

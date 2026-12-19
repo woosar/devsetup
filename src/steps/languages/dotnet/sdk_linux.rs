@@ -217,7 +217,7 @@ fn run_dotnet_install(ctx: &Context, args: &[String]) -> Result<()> {
         .collect();
     let run = ctx.programs.run_attached("bash", &argv)?;
     if !run.success() {
-        bail!("dotnet-install.sh failed with exit code {}", run.code);
+        bail!("dotnet-install.sh failed with exit code {}", run.code());
     }
     Ok(())
 }

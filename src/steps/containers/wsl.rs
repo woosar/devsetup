@@ -195,7 +195,7 @@ fn wsl_version(programs: &Programs) -> Option<Version> {
     let run = programs
         .capture("wsl", &["--version"])
         .filter(|run| run.success())?;
-    run.stdout
+    run.stdout()
         .lines()
         .find(|line| line.contains("WSL"))
         .and_then(Version::find_in)

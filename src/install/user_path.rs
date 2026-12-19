@@ -58,7 +58,7 @@ impl Context {
         if !run.as_ref().is_some_and(CommandOutput::success) {
             bail!(
                 "could not write the user PATH: {}",
-                run.map(|run| run.stderr.trim().to_string())
+                run.map(|run| run.stderr().trim().to_string())
                     .unwrap_or_default()
             );
         }

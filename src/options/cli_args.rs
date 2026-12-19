@@ -225,7 +225,7 @@ mod tests {
         assert_eq!(args.dotnet(), DotNetChannel::Latest);
         assert_eq!(args.min_protoc().as_str(), "33.0");
         assert_eq!(*args.log(), LogTarget::DefaultDir);
-        assert_eq!(args.palette(&Environment::default()).slug, "osaka-jade");
+        assert_eq!(args.palette(&Environment::default()).slug(), "osaka-jade");
     }
 
     #[test]
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn theme_ignores_capitals() {
         let args = parse(&["--theme", "Gruvbox"]);
-        assert_eq!(args.palette(&Environment::default()).slug, "gruvbox");
+        assert_eq!(args.palette(&Environment::default()).slug(), "gruvbox");
     }
 
     #[test]

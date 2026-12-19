@@ -7,9 +7,9 @@ use crate::steps::shell::theme::terminals::config_files::read;
 
 pub fn alacritty_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, String)>> {
     let dir = home.join(".config/alacritty");
-    let theme = dir.join("themes").join(format!("{}.toml", palette.slug));
+    let theme = dir.join("themes").join(format!("{}.toml", palette.slug()));
     let config = dir.join("alacritty.toml");
-    let import = format!("~/.config/alacritty/themes/{}.toml", palette.slug);
+    let import = format!("~/.config/alacritty/themes/{}.toml", palette.slug());
     let config_text = alacritty_import(&read(&config), &import);
     Ok(vec![
         (theme, alacritty_theme(palette)),
@@ -29,13 +29,13 @@ fn alacritty_theme(palette: &Palette) -> String {
     };
     format!(
         "# {} — written by devsetup\n[colors.primary]\nbackground = \"{}\"\nforeground = \"{}\"\n\n[colors.cursor]\ntext = \"{}\"\ncursor = \"{}\"\n\n[colors.selection]\ntext = \"{}\"\nbackground = \"{}\"\n\n{}\n{}",
-        palette.name,
-        palette.background,
-        palette.foreground,
-        palette.background,
-        palette.cursor,
-        palette.selection_foreground,
-        palette.selection_background,
+        palette.name(),
+        palette.background(),
+        palette.foreground(),
+        palette.background(),
+        palette.cursor(),
+        palette.selection_foreground(),
+        palette.selection_background(),
         group("normal", Palette::normal),
         group("bright", Palette::bright),
     )

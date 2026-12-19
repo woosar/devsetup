@@ -41,7 +41,7 @@ pub fn aspire_templates(ctx: &mut Context, track: Track) -> Result<()> {
     } else {
         ctx.out.warn(&format!(
             "Template install returned exit code {}.",
-            run.code
+            run.code()
         ));
     }
     Ok(())
@@ -51,7 +51,10 @@ pub fn aspire_templates(ctx: &mut Context, track: Track) -> Result<()> {
 /// (which only lists what is installed when called without arguments).
 fn installed_template_version(programs: &Programs, package: &str) -> Option<Version> {
     let run = programs.capture("dotnet", &["new", "uninstall"])?;
-    let mut lines = run.stdout.lines().skip_while(|line| line.trim() != package);
+    let mut lines = run
+        .stdout()
+        .lines()
+        .skip_while(|line| line.trim() != package);
     lines.next()?;
     lines
         .take(3)

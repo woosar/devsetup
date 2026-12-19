@@ -13,7 +13,7 @@ pub fn themed_settings(mut settings: Value, palette: &Palette) -> Result<Value> 
         .as_object_mut()
         .context("settings.json is not a JSON object")?;
     upsert_scheme(root, palette);
-    set_profile_schemes(root, palette.name)?;
+    set_profile_schemes(root, palette.name())?;
     Ok(settings)
 }
 
@@ -26,7 +26,7 @@ fn upsert_scheme(root: &mut Map<String, Value>, palette: &Palette) {
     let scheme = wt_scheme(palette);
     match list
         .iter_mut()
-        .find(|existing| existing["name"] == palette.name)
+        .find(|existing| existing["name"] == palette.name())
     {
         Some(existing) => *existing = scheme,
         None => list.push(scheme),
@@ -36,13 +36,13 @@ fn upsert_scheme(root: &mut Map<String, Value>, palette: &Palette) {
 #[must_use]
 fn wt_scheme(palette: &Palette) -> Value {
     let mut scheme = Map::new();
-    scheme.insert("name".into(), palette.name.into());
-    scheme.insert("background".into(), palette.background.into());
-    scheme.insert("foreground".into(), palette.foreground.into());
-    scheme.insert("cursorColor".into(), palette.cursor.into());
+    scheme.insert("name".into(), palette.name().into());
+    scheme.insert("background".into(), palette.background().into());
+    scheme.insert("foreground".into(), palette.foreground().into());
+    scheme.insert("cursorColor".into(), palette.cursor().into());
     scheme.insert(
         "selectionBackground".into(),
-        palette.selection_background.into(),
+        palette.selection_background().into(),
     );
     for (index, name) in WT_NAMES.iter().enumerate() {
         scheme.insert((*name).into(), palette.normal(index).into());

@@ -1,4 +1,5 @@
 /// Strips ANSI escapes, carriage returns, spinner frames and progress bars from tool output.
+#[must_use]
 pub fn clean_lines(text: &str) -> Vec<String> {
     text.lines()
         .map(|line| {
@@ -32,6 +33,7 @@ pub fn clean_lines(text: &str) -> Vec<String> {
 }
 
 /// Compares file contents ignoring CR, so a CRLF checkout still counts as identical.
+#[must_use]
 pub fn same_text(left: &str, right: &str) -> bool {
     left.replace('\r', "") == right.replace('\r', "")
 }

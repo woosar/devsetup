@@ -76,12 +76,12 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
     let user = ctx
         .programs
         .capture("id", &["-un"])
-        .map(|run| run.stdout.trim().to_string())
+        .map(|run| run.stdout().trim().to_string())
         .unwrap_or_else(|| ctx.env.user_name().to_string());
     let current = ctx
         .programs
         .capture("getent", &["passwd", &user])
-        .and_then(|run| run.stdout.trim().rsplit(':').next().map(str::to_string))
+        .and_then(|run| run.stdout().trim().rsplit(':').next().map(str::to_string))
         .unwrap_or_default();
     if current.ends_with("/zsh") {
         ctx.out.ok(&format!("login shell is {current}"));
@@ -136,7 +136,7 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
         bail!(
             "{program} {} failed with exit code {}",
             args.join(" "),
-            run.code
+            run.code()
         );
     }
     ctx.out.ok(&format!(
@@ -301,7 +301,11 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
             .info("fontconfig (fc-list) not found; skipping the font check (headless system?).");
         return Ok(());
     };
-    if let Some(family) = list.stdout.lines().find(|line| line.contains("Nerd Font")) {
+    if let Some(family) = list
+        .stdout()
+        .lines()
+        .find(|line| line.contains("Nerd Font"))
+    {
         let family = family
             .split(',')
             .next()

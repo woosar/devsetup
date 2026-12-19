@@ -172,7 +172,7 @@ fn default_toolchain(programs: &Programs) -> Option<String> {
     let run = programs
         .capture("rustup", &["default"])
         .filter(|run| run.success())?;
-    run.stdout.split_whitespace().next().map(str::to_string)
+    run.stdout().split_whitespace().next().map(str::to_string)
 }
 
 fn rustc_version(programs: &Programs) -> Option<Version> {
@@ -191,7 +191,7 @@ fn install_rustup(ctx: &mut Context) -> Result<()> {
         .programs
         .run_attached("sh", &[&script.to_string_lossy(), "-y", "--no-modify-path"])?;
     if !run.success() {
-        bail!("rustup-init failed with exit code {}", run.code);
+        bail!("rustup-init failed with exit code {}", run.code());
     }
     Ok(())
 }

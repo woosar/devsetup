@@ -145,7 +145,10 @@ fn install_nvm(ctx: &mut Context, dir: &Path, tag: &str, status: Status) -> Resu
         ],
     )?;
     if !run.success() {
-        bail!("the nvm install script failed with exit code {}", run.code);
+        bail!(
+            "the nvm install script failed with exit code {}",
+            run.code()
+        );
     }
     ctx.out.ok(&format!("nvm {tag} ready in {}", dir.display()));
     ctx.out.record("nvm", status, tag, "");
@@ -182,7 +185,7 @@ fn switch_node(
         ctx.out.info(&format!("  {line}"));
     }
     if !run.success() {
-        bail!("nvm install {target} failed with exit code {}", run.code);
+        bail!("nvm install {target} failed with exit code {}", run.code());
     }
     let now =
         nvm_version(&ctx.programs, dir, "nvm version default").map_or(target, NodeTarget::Release);
@@ -204,14 +207,14 @@ fn start_node(programs: &Programs, dir: &Path) -> Result<(), String> {
     let script = "nvm use --silent default >/dev/null; node --version";
     match nvm_shell(programs, dir, script) {
         Some(run) if run.success() => Ok(()),
-        Some(run) => Err(run.stderr.trim().to_string()),
+        Some(run) => Err(run.stderr().trim().to_string()),
         None => Err(String::new()),
     }
 }
 
 /// The version that an nvm command prints.
 fn nvm_version(programs: &Programs, dir: &Path, command: &str) -> Option<Version> {
-    nvm_shell(programs, dir, command).and_then(|run| Version::find_in(&run.stdout))
+    nvm_shell(programs, dir, command).and_then(|run| Version::find_in(run.stdout()))
 }
 
 #[cfg(test)]

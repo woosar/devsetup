@@ -36,6 +36,7 @@ pub fn verify_sha256(path: &Path, expected: &str) -> Result<()> {
 }
 
 /// Finds a file's hash in a `<hash>  <name>` (or `<hash> *<name>`) checksum list.
+#[must_use]
 pub fn checksum_from_list(list: &str, file_name: &str) -> Option<String> {
     list.lines().find_map(|line| {
         let mut parts = line.split_whitespace();

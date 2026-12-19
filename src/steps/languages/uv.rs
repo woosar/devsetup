@@ -99,7 +99,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         .programs
         .run_logged(&ctx.out, "uv", &["self", "update"])?;
     if !run.success() {
-        bail!("uv self update failed with exit code {}", run.code);
+        bail!("uv self update failed with exit code {}", run.code());
     }
     ctx.programs.refresh_path(&ctx.platform);
     let updated = uv_version(&ctx.programs).or_else(|| installed.clone());
@@ -135,7 +135,7 @@ fn run_installer(ctx: &Context) -> Result<()> {
         if !run.success() {
             bail!(
                 "the uv installer failed with exit code {} (fallback: winget install --id {WINGET_ID})",
-                run.code
+                run.code()
             );
         }
         return Ok(());
@@ -150,7 +150,7 @@ fn run_installer(ctx: &Context) -> Result<()> {
         &[("UV_NO_MODIFY_PATH", "1")],
     )?;
     if !run.success() {
-        bail!("the uv installer failed with exit code {}", run.code);
+        bail!("the uv installer failed with exit code {}", run.code());
     }
     Ok(())
 }

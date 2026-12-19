@@ -71,6 +71,7 @@ pub fn scratch_dir(label: &str) -> Result<TempDir> {
 
 /// The folder a winget package installed a program into: the exe's own folder, or its
 /// parent when the exe sits in a `bin`/`cmd` shim folder (`Git\cmd\git.exe` -> `Git`).
+#[must_use]
 pub fn install_root(program: &Path) -> Option<PathBuf> {
     let dir = program.parent()?;
     let shim = dir
@@ -85,6 +86,7 @@ pub fn install_root(program: &Path) -> Option<PathBuf> {
 
 /// Whether a Linux binary belongs to the system package manager (as opposed to `/usr/local`
 /// or the home directory).
+#[must_use]
 pub fn system_owned(path: &Path) -> bool {
     path.starts_with("/usr/") && !path.starts_with("/usr/local/")
         || path.starts_with("/bin/")

@@ -114,7 +114,7 @@ fn enable_corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> 
     }
     let version = runner
         .run(&ctx.programs, "corepack --version")
-        .and_then(|run| Version::find_in(&run.stdout));
+        .and_then(|run| Version::find_in(run.stdout()));
     let version = version.as_ref().map_or("", Version::as_str);
     ctx.out.ok(&format!("corepack enabled ({version})."));
     ctx.out
@@ -182,7 +182,7 @@ fn pnpm_version(programs: &Programs, runner: &Runner) -> Option<Version> {
     runner
         .run(programs, "pnpm --version")
         .filter(CommandOutput::success)
-        .and_then(|run| Version::find_in(&run.stdout))
+        .and_then(|run| Version::find_in(run.stdout()))
 }
 
 /// Whether a `--version` command works.
@@ -197,7 +197,7 @@ fn responds(ctx: &Context, runner: &Runner, command: &str) -> bool {
 fn run_checked(ctx: &Context, runner: &Runner, command: &str) -> Result<(), i32> {
     let code = match runner.run(&ctx.programs, command) {
         Some(run) if run.success() => return Ok(()),
-        Some(run) => run.code,
+        Some(run) => run.code(),
         None => -1,
     };
     let command = command.trim_end_matches(" --activate");

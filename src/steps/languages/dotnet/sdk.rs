@@ -9,7 +9,7 @@ pub fn installed_sdks(programs: &Programs) -> Vec<(Version, PathBuf)> {
     let Some(run) = programs.capture("dotnet", &["--list-sdks"]) else {
         return Vec::new();
     };
-    run.stdout
+    run.stdout()
         .lines()
         .filter_map(|line| {
             let (version, path) = line.trim().split_once(' ')?;

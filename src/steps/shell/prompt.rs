@@ -75,7 +75,7 @@ fn powershell(programs: &Programs, shell: &str, script: &str) -> Option<String> 
             &["-NoProfile", "-NonInteractive", "-Command", script],
         )
         .filter(|run| run.success())
-        .map(|run| run.stdout.trim().to_string())
+        .map(|run| run.stdout().trim().to_string())
 }
 
 /// `$PROFILE` as the shell resolves it (Documents may be redirected to OneDrive).
@@ -148,7 +148,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
     if !run.success() {
         ctx.out.fail(&format!(
             "Install-Module {MODULE} failed with exit code {}",
-            run.code
+            run.code()
         ));
         ctx.out.record(
             &tool,
@@ -237,7 +237,7 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
     } else {
         ctx.out.fail(&format!(
             "oh-my-posh font install failed with exit code {}",
-            run.code
+            run.code()
         ));
         ctx.out
             .record("Nerd Font", Status::Failed, "", "oh-my-posh font install");

@@ -193,7 +193,7 @@ pub fn helm(ctx: &mut Context) -> Result<()> {
     let current = ctx
         .programs
         .capture("helm", &["version", "--template", "{{.Version}}"])
-        .and_then(|run| Version::find_in(&run.stdout));
+        .and_then(|run| Version::find_in(run.stdout()));
     let Some(before) = plan(ctx, "helm", "helm", current, &tag) else {
         return Ok(());
     };

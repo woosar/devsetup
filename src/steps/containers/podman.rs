@@ -44,7 +44,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
                 ],
             )
             .and_then(|run| {
-                run.stdout.lines().find_map(|line| {
+                run.stdout().lines().find_map(|line| {
                     line.trim()
                         .strip_prefix("Version:")
                         .map(|version| version.trim().to_string())

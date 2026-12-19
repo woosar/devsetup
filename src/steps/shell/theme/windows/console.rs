@@ -25,7 +25,7 @@ pub fn console_colors(ctx: &mut Context, palette: &Palette) -> Result<()> {
         .collect();
     if stale.is_empty() {
         ctx.out
-            .ok(&format!("console colors already {}", palette.name));
+            .ok(&format!("console colors already {}", palette.name()));
         ctx.out.record(CONSOLE_TOOL, Status::UpToDate, "", "");
         return Ok(());
     }
@@ -52,7 +52,7 @@ pub fn console_colors(ctx: &mut Context, palette: &Palette) -> Result<()> {
 fn console_keys(programs: &Programs) -> Vec<String> {
     let listing = programs
         .capture("reg", &["query", CONSOLE_KEY])
-        .map(|run| run.stdout)
+        .map(|run| run.stdout().to_string())
         .unwrap_or_default();
     let subkeys = listing
         .lines()
@@ -70,7 +70,7 @@ fn console_keys(programs: &Programs) -> Vec<String> {
 fn color_table(programs: &Programs, key: &str) -> [u32; 16] {
     let listing = programs
         .capture("reg", &["query", key])
-        .map(|run| run.stdout)
+        .map(|run| run.stdout().to_string())
         .unwrap_or_default();
     let mut table = [0u32; 16];
     listing

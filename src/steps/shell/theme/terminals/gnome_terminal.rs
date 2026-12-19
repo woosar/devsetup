@@ -20,7 +20,7 @@ pub fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
         )
         .filter(|run| run.success());
     let Some(uuid) = default
-        .map(|run| run.stdout.trim().trim_matches('\'').to_string())
+        .map(|run| run.stdout().trim().trim_matches('\'').to_string())
         .filter(|uuid| !uuid.is_empty())
     else {
         ctx.out
@@ -41,7 +41,7 @@ pub fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     if stale.is_empty() {
         ctx.out.ok(&format!(
             "GNOME Terminal profile {uuid} already uses {}",
-            palette.name
+            palette.name()
         ));
         ctx.out.record(TOOL, Status::UpToDate, "", "");
         return Ok(());
@@ -63,7 +63,7 @@ pub fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     }
     ctx.out.ok(&format!(
         "GNOME Terminal profile {uuid} now uses {}",
-        palette.name
+        palette.name()
     ));
     ctx.out.record(TOOL, Status::Updated, "", "");
     Ok(())
@@ -73,24 +73,24 @@ pub fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
 #[must_use]
 fn gnome_settings(palette: &Palette) -> Vec<(String, String)> {
     let quoted = |hex: &str| format!("'{hex}'");
-    let ansi: Vec<String> = palette.ansi.iter().map(|hex| quoted(hex)).collect();
+    let ansi: Vec<String> = palette.ansi().iter().map(|hex| quoted(hex)).collect();
     [
         ("use-theme-colors", "false".to_string()),
-        ("background-color", quoted(palette.background)),
-        ("foreground-color", quoted(palette.foreground)),
+        ("background-color", quoted(palette.background())),
+        ("foreground-color", quoted(palette.foreground())),
         ("palette", format!("[{}]", ansi.join(", "))),
         ("bold-color-same-as-fg", "true".into()),
         ("cursor-colors-set", "true".into()),
-        ("cursor-background-color", quoted(palette.cursor)),
-        ("cursor-foreground-color", quoted(palette.background)),
+        ("cursor-background-color", quoted(palette.cursor())),
+        ("cursor-foreground-color", quoted(palette.background())),
         ("highlight-colors-set", "true".into()),
         (
             "highlight-background-color",
-            quoted(palette.selection_background),
+            quoted(palette.selection_background()),
         ),
         (
             "highlight-foreground-color",
-            quoted(palette.selection_foreground),
+            quoted(palette.selection_foreground()),
         ),
     ]
     .into_iter()
@@ -101,7 +101,7 @@ fn gnome_settings(palette: &Palette) -> Vec<(String, String)> {
 fn dconf_read(programs: &Programs, base: &str, key: &str) -> String {
     programs
         .capture("dconf", &["read", &format!("{base}{key}")])
-        .map(|run| run.stdout.trim().to_string())
+        .map(|run| run.stdout().trim().to_string())
         .unwrap_or_default()
 }
 
@@ -118,7 +118,7 @@ fn backup_dconf(ctx: &Context, base: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&path, dump.stdout)?;
+    fs::write(&path, dump.stdout())?;
     ctx.out.info(&format!(
         "backed up the profile -> {} (restore: dconf load {base} < file)",
         path.display()

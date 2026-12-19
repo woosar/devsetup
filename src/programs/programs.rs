@@ -79,11 +79,11 @@ impl Programs {
             "    $ {program} {} -> exit {code}",
             args.join(" ")
         ));
-        Some(CommandOutput {
+        Some(CommandOutput::new(
             code,
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        })
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ))
     }
 
     /// Runs a program with stdin attached to the terminal (so sudo, chsh and installers can
@@ -157,11 +157,7 @@ impl Programs {
         let code = status.code().unwrap_or(-1);
         self.output
             .log_line(&format!("    $ {program} -> exit {code}"));
-        Ok(CommandOutput {
-            code,
-            stdout,
-            stderr,
-        })
+        Ok(CommandOutput::new(code, stdout, stderr))
     }
 
     /// Resolves a program name against the search PATH (and PATHEXT on Windows).
@@ -264,6 +260,7 @@ impl Programs {
     }
 
     /// Expands `%NAME%` references against the extra environment, then the process environment.
+    #[must_use]
     pub fn expand_windows_vars(&self, text: &str) -> OsString {
         let mut result = String::new();
         let mut rest = text;
@@ -293,7 +290,7 @@ impl Programs {
         !cfg!(windows)
             && self
                 .capture("id", &["-u"])
-                .is_some_and(|run| run.stdout.trim() == "0")
+                .is_some_and(|run| run.stdout().trim() == "0")
     }
 
     /// Whether this Windows process runs elevated (`net session` needs admin rights).
@@ -327,7 +324,7 @@ impl Programs {
         let own = std::process::id().to_string();
         let mut counts: Vec<(String, usize)> = Vec::new();
         for (pid, name) in run
-            .stdout
+            .stdout()
             .lines()
             .filter_map(|line| line.trim().split_once(' '))
         {

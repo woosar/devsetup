@@ -90,9 +90,9 @@ fn install(ctx: &mut Context, args: &[&str]) -> Result<()> {
     if !run.success() {
         ctx.out.fail(&format!(
             "Aspire CLI install failed with exit code {}.",
-            run.code
+            run.code()
         ));
-        let detail = format!("tool install exit {}", run.code);
+        let detail = format!("tool install exit {}", run.code());
         ctx.out.record("Aspire", Status::Failed, "", &detail);
         return Ok(());
     }
@@ -110,9 +110,9 @@ fn update(ctx: &mut Context, args: &[&str], before: &Version) -> Result<()> {
     if !run.success() {
         ctx.out.fail(&format!(
             "Aspire CLI update failed with exit code {}.",
-            run.code
+            run.code()
         ));
-        let detail = format!("tool update exit {}", run.code);
+        let detail = format!("tool update exit {}", run.code());
         ctx.out
             .record("Aspire", Status::Failed, before.as_str(), &detail);
         return Ok(());
@@ -136,7 +136,7 @@ fn aspire_version(programs: &Programs) -> Option<Version> {
     // `aspire --version` appends a build hash (13.4.6+87fe259e...), which `find_in` leaves out.
     programs
         .capture("aspire", &["--version"])
-        .and_then(|run| Version::find_in(&run.stdout))
+        .and_then(|run| Version::find_in(run.stdout()))
 }
 
 #[cfg(test)]
