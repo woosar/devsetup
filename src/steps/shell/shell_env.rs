@@ -4,9 +4,9 @@ use std::path::Path;
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::options::{CliArgs, THEME_SLUGS};
 use crate::output::Status;
+use crate::steps::Step;
 use crate::system::Platform;
 
 const OPEN: &str = "# >>> devsetup >>>";

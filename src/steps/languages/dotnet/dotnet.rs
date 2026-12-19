@@ -6,9 +6,9 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::output::Status;
 use crate::programs::Programs;
+use crate::steps::Step;
 use crate::system::{self, Platform};
 
 /// The .NET SDK of one major channel, plus the Aspire CLI and project templates on top.

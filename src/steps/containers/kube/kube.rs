@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::output::Status;
+use crate::steps::Step;
 use crate::system::{self, Platform};
 
 const TEMPLATE_MARKER: &str = "Template for one machine";

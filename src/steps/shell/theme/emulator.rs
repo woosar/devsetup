@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 
 use crate::context::Context;
-use crate::data_structures::windows_theme;
 use crate::options::palette::{ANSI_NAMES, Palette, rgb};
 use crate::output::Status;
 use crate::programs::Programs;
+use crate::steps::shell::theme::windows_terminal;
 use crate::system;
 
 /// A terminal emulator devsetup knows how to theme on Linux.
@@ -90,7 +90,7 @@ impl Emulator {
             Emulator::Kitty => write_files(ctx, kitty_files(&home, palette)),
             Emulator::Konsole => write_files(ctx, konsole_files(&home, palette)),
             Emulator::GnomeTerminal => gnome_terminal(ctx, palette),
-            Emulator::WindowsTerminal => windows_theme::windows_terminal_from_wsl(ctx, palette),
+            Emulator::WindowsTerminal => windows_terminal::windows_terminal_from_wsl(ctx, palette),
         }
     }
 }

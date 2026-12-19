@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::output::Status;
+use crate::steps::Step;
 use crate::system::{self, Platform};
 
 /// The p10k config this setup was captured from (`p10k configure`: lean, nerdfont-v3,
 /// 1 line, transient prompt, instant prompt quiet).
-const P10K_CONFIG: &str = include_str!("../../assets/p10k.zsh");
+const P10K_CONFIG: &str = include_str!("../../../assets/p10k.zsh");
 
 const INSTANT_PROMPT: &str = r#"# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
 # Initialization code that may require console input (password prompts, [y/n]

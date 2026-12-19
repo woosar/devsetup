@@ -1,4 +1,4 @@
-use crate::data_structures::{
+use crate::steps::{
     BuildToolsStep, ClipboardStep, DotNetStep, GitStep, KubeStep, NodeStep, PodmanDesktopStep,
     PodmanStep, PromptStep, ProtobufStep, RustStep, ShellEnvStep, Step, SystemUpgradeStep,
     ThemeStep, UvStep, WslStep, ZshStep,

@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::output::Status;
+use crate::steps::Step;
 use crate::system::Platform;
 
 const WINGET_ID: &str = "RedHat.Podman-Desktop";

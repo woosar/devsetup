@@ -1,8 +1,8 @@
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::packages::PackageManager;
+use crate::steps::Step;
 use crate::system::Platform;
 
 pub struct GitStep;

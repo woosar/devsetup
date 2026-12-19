@@ -1,9 +1,9 @@
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::options::CliArgs;
 use crate::output::Status;
+use crate::steps::Step;
 use crate::system::Platform;
 
 /// Opt-in full system upgrade (`--system-upgrade`). On Arch this is the only supported way

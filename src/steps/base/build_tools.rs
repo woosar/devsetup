@@ -4,10 +4,10 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs::Programs;
+use crate::steps::Step;
 use crate::system::Platform;
 
 /// Visual Studio Build Tools 2026. Older Build Tools or a full Visual Studio with the C++

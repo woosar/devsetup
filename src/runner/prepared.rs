@@ -3,12 +3,12 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::options::CliArgs;
 use crate::output::{Output, OutputTarget, Reporter};
 use crate::programs::Programs;
 use crate::runner::refused::Refused;
 use crate::runner::steps::all_steps;
+use crate::steps::Step;
 use crate::system::Platform;
 
 /// The platform, the options and every step this platform supports.

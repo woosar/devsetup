@@ -1,9 +1,9 @@
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::output::Status;
 use crate::programs::Programs;
+use crate::steps::Step;
 use crate::system::{self, Platform};
 
 const WINGET_ID: &str = "RedHat.Podman";

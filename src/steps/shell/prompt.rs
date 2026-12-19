@@ -4,15 +4,15 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::options::THEME_SLUGS;
 use crate::output::Status;
 use crate::programs::Programs;
+use crate::steps::Step;
 use crate::system::{self, Platform};
 
 const OH_MY_POSH_ID: &str = "JanDeDobbeleer.OhMyPosh";
-const THEME: &str = include_str!("../../assets/powerlevel10k_lean.omp.json");
-const PROFILE: &str = include_str!("../../assets/Microsoft.PowerShell_profile.ps1");
+const THEME: &str = include_str!("../../../assets/powerlevel10k_lean.omp.json");
+const PROFILE: &str = include_str!("../../../assets/Microsoft.PowerShell_profile.ps1");
 const MODULE: &str = "Terminal-Icons";
 /// Where the profile lists the themes its `theme` command offers.
 const THEMES_MARK: &str = "__DEVSETUP_THEMES__";

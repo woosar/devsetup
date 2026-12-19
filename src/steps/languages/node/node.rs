@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::output::Status;
 use crate::programs::{CommandOutput, Programs};
+use crate::steps::Step;
 use crate::system::{self, Platform};
 
 const NVM_WINDOWS_ID: &str = "CoreyButler.NVMforWindows";

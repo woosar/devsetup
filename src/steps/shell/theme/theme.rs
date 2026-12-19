@@ -4,11 +4,12 @@ use std::path::Path;
 use anyhow::{Context as _, Result};
 
 use crate::context::Context;
-use crate::data_structures::terminal_theme::Emulator;
-use crate::data_structures::{Step, windows_theme};
 use crate::options::CliArgs;
 use crate::options::palette::{self, Palette};
 use crate::output::Status;
+use crate::steps::Step;
+use crate::steps::shell::theme::emulator::Emulator;
+use crate::steps::shell::theme::windows_terminal;
 use crate::system::{self, Platform};
 
 const OMARCHY_SET: &str = "omarchy-theme-set";
@@ -46,12 +47,12 @@ impl Step for ThemeStep {
         shell_theme(ctx, palette)?;
         if ctx.platform.is_windows() {
             ctx.out.phase("Windows Terminal app");
-            windows_theme::install_windows_terminal(ctx)?;
+            windows_terminal::install_windows_terminal(ctx)?;
             ctx.out
                 .phase("Windows Terminal theme (cmd, PowerShell and pwsh profiles)");
-            windows_theme::windows_terminal(ctx, palette)?;
+            windows_terminal::windows_terminal(ctx, palette)?;
             ctx.out.phase("Classic console window (conhost)");
-            return windows_theme::console_colors(ctx, palette);
+            return windows_terminal::console_colors(ctx, palette);
         }
         if ctx.programs.find(OMARCHY_SET).is_some() {
             ctx.out.phase("Omarchy desktop theme");

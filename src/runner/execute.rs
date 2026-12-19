@@ -1,12 +1,12 @@
 use anyhow::{Result, bail};
 
 use crate::context::Context;
-use crate::data_structures::Step;
 use crate::options::CliArgs;
 use crate::output::{OutputTarget, Status};
 use crate::runner::prepared::{Prepared, prepare, select};
 use crate::runner::refused::Refused;
 use crate::runner::{CancelToken, Outcome};
+use crate::steps::Step;
 
 /// Runs the selected steps, writes the run log and the summary. Output goes to
 /// `target`. Once `cancel` is triggered, no further step starts.

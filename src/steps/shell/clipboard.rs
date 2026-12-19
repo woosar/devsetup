@@ -1,7 +1,7 @@
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::data_structures::Step;
+use crate::steps::Step;
 use crate::system::Platform;
 
 /// xclip, so piped output can go to the clipboard (`... | clip`, the alias lives in the
