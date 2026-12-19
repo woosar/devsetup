@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::output::{Event, LineKind, Output, Record, Status};
 use crate::step::Step;
-use crate::system::{user_name, utc_timestamp};
+use crate::system::{Environment, utc_timestamp};
 
 /// What a run says and the per-tool result table. Every line also goes to the run log, so the
 /// log is a full transcript of the run. The output decides whether lines are printed on the
@@ -14,17 +14,20 @@ use crate::system::{user_name, utc_timestamp};
 pub struct Reporter {
     output: Arc<Output>,
     color: bool,
+    /// For the header of the run log.
+    user: String,
     results: Vec<Record>,
 }
 
 const RULE_WIDTH: usize = 74;
 
 impl Reporter {
-    pub fn new(output: Arc<Output>) -> Self {
-        let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    pub fn new(output: Arc<Output>, env: &Environment) -> Self {
+        let color = std::io::stdout().is_terminal() && !env.refuses_color();
         Self {
             output,
             color,
+            user: env.user_name().to_string(),
             results: Vec::new(),
         }
     }
@@ -42,7 +45,7 @@ impl Reporter {
             "devsetup run {} UTC\nmode: {mode}\nplatform: {platform}\nuser: {}\ncommand: {}\n\
              (times are UTC; lines starting with '$' are background queries, not shown on screen)\n",
             utc_timestamp("%Y-%m-%d %H:%M:%S"),
-            user_name(),
+            self.user,
             std::env::args().collect::<Vec<_>>().join(" "),
         );
         if let Err(err) = fs::create_dir_all(&dir)
@@ -251,7 +254,10 @@ mod tests {
     #[test]
     fn events_reach_the_channel_in_order() {
         let (events, received) = mpsc::channel();
-        let mut out = Reporter::new(Arc::new(Output::new(OutputTarget::Channel(events))));
+        let mut out = Reporter::new(
+            Arc::new(Output::new(OutputTarget::Channel(events))),
+            &Environment::default(),
+        );
         out.banner("not for the screen");
         out.step(Step::Git, 1, 1, "Git");
         out.ok("found");
@@ -274,7 +280,10 @@ mod tests {
         let dir = scratch_dir("log-test").unwrap();
         // A channel nobody listens to keeps the test output clean and must not stop the log.
         let (events, _) = mpsc::channel();
-        let mut out = Reporter::new(Arc::new(Output::new(OutputTarget::Channel(events))));
+        let mut out = Reporter::new(
+            Arc::new(Output::new(OutputTarget::Channel(events))),
+            &Environment::default(),
+        );
         out.start_log(dir.path().to_path_buf(), "dry run", "Test");
         out.ok("found");
         out.record("Git", Status::UpToDate, "2.51.0", "");

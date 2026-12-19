@@ -7,11 +7,17 @@ use crate::runner::prepared::Prepared;
 use crate::runner::refused::Refused;
 use crate::runner::{CancelToken, Outcome};
 use crate::step::Step;
+use crate::system::Environment;
 
 /// Runs the selected steps, writes the run log and the summary. Output goes to
 /// `target`. Once `cancel` is triggered, no further step starts.
-pub fn execute(args: CliArgs, target: OutputTarget, cancel: &CancelToken) -> Result<Outcome> {
-    let prepared = Prepared::new(args, target)?;
+pub fn execute(
+    args: CliArgs,
+    env: &Environment,
+    target: OutputTarget,
+    cancel: &CancelToken,
+) -> Result<Outcome> {
+    let prepared = Prepared::new(args, env, target)?;
     let selected = prepared.selected();
     let mut ctx = prepared.into_context();
     if ctx.platform.is_windows() && ctx.programs.find("winget").is_none() {
@@ -113,9 +119,16 @@ mod tests {
             .unwrap();
         let (events, received) = mpsc::channel();
         let output = Arc::new(Output::new(OutputTarget::Channel(events)));
-        let programs = Programs::new(Arc::clone(&output));
-        let platform = Platform::detect().unwrap();
-        let mut ctx = Context::new(args, platform, Reporter::new(output), programs);
+        let env = Environment::read();
+        let programs = Programs::new(Arc::clone(&output), env.clone());
+        let platform = Platform::detect(&env).unwrap();
+        let mut ctx = Context::new(
+            args,
+            env.clone(),
+            platform,
+            Reporter::new(output, &env),
+            programs,
+        );
 
         let cancel = CancelToken::new();
         // Cancels its own run, as the c key does while a step works.

@@ -9,13 +9,14 @@ use anyhow::{Context as _, Result};
 use crate::output::{Output, Reporter};
 use crate::programs::CommandOutput;
 use crate::programs::registry::{RegistryScope, registry_env, registry_value};
-use crate::system::{Platform, Version};
+use crate::system::{Environment, Platform, Version};
 
 /// Finds and runs programs, with the search path and the environment every one of them gets.
 #[derive(Debug)]
 pub struct Programs {
     /// Logs every command, and shows what the programs print.
     output: Arc<Output>,
+    env: Environment,
     /// The PATH every child process gets and `find` searches. Kept here instead of in the
     /// process environment (`set_var` is unsafe) and refreshed after installs.
     search_path: Option<OsString>,
@@ -25,9 +26,10 @@ pub struct Programs {
 
 impl Programs {
     /// No search path of its own yet: until `refresh_path` ran, the one of the process counts.
-    pub fn new(output: Arc<Output>) -> Self {
+    pub fn new(output: Arc<Output>, env: Environment) -> Self {
         Self {
             output,
+            env,
             search_path: None,
             extra_env: Vec::new(),
         }
@@ -168,21 +170,13 @@ impl Programs {
         if candidate.components().count() > 1 {
             return candidate.is_file().then(|| candidate.to_path_buf());
         }
-        let path = self
-            .search_path
-            .clone()
-            .or_else(|| std::env::var_os("PATH"))?;
+        let path = self.search_path.as_deref().or(self.env.search_path())?;
         let extensions: Vec<String> = if cfg!(windows) {
-            let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-            pathext
-                .split(';')
-                .filter(|ext| !ext.is_empty())
-                .map(str::to_lowercase)
-                .collect()
+            self.env.program_extensions()
         } else {
             vec![String::new()]
         };
-        for dir in std::env::split_paths(&path) {
+        for dir in std::env::split_paths(path) {
             for extension in &extensions {
                 let file = dir.join(format!("{name}{extension}"));
                 if file.is_file() {
@@ -213,7 +207,7 @@ impl Programs {
             }
             if entries.is_empty() {
                 entries.extend(std::env::split_paths(
-                    &std::env::var_os("PATH").unwrap_or_default(),
+                    self.env.search_path().unwrap_or_default(),
                 ));
             }
             let extra = [
@@ -236,7 +230,7 @@ impl Programs {
             ];
             entries.extend(first.into_iter().filter(|dir| dir.is_dir()));
             // WSL appends the Windows PATH (/mnt/c/...); its tools must never count as Linux installs.
-            let inherited = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            let inherited = std::env::split_paths(self.env.search_path().unwrap_or_default())
                 .collect::<Vec<_>>();
             entries.extend(
                 inherited
@@ -263,6 +257,12 @@ impl Programs {
             .map(|(_, value)| value.clone())
     }
 
+    /// A variable as the programs see it.
+    fn variable(&self, name: &str) -> Option<String> {
+        self.extra_env(name)
+            .or_else(|| self.env.variable(name)?.to_str().map(str::to_string))
+    }
+
     /// Expands `%NAME%` references against the extra environment, then the process environment.
     pub fn expand_windows_vars(&self, text: &str) -> OsString {
         let mut result = String::new();
@@ -273,7 +273,7 @@ impl Programs {
             match after.find('%') {
                 Some(end) => {
                     let name = &after[..end];
-                    match self.extra_env(name).or_else(|| std::env::var(name).ok()) {
+                    match self.variable(name) {
                         Some(value) => result.push_str(&value),
                         None => result.push_str(&format!("%{name}%")),
                     }
@@ -411,7 +411,7 @@ mod tests {
         fs::write(&file, "").unwrap();
 
         let output = Arc::new(Output::new(OutputTarget::Console));
-        let mut programs = Programs::new(output);
+        let mut programs = Programs::new(output, Environment::default());
         assert_eq!(programs.find("devsetup-probe"), None);
         programs.search_path = Some(dir.path().into());
         assert_eq!(programs.find("devsetup-probe"), Some(file));

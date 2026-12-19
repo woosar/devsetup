@@ -1,3 +1,5 @@
+use crate::system::Environment;
+
 /// A terminal colour scheme: the 16 ANSI colours in ANSI order (black, red, green, yellow,
 /// blue, magenta, cyan, white, then the bright eight) plus the colours around them.
 #[derive(Debug)]
@@ -138,11 +140,11 @@ pub fn find(slug: &str) -> Option<&'static Palette> {
 }
 
 /// The theme the last run applied (`~/.config/devsetup/theme`), when devsetup still knows it.
-pub fn saved() -> Option<&'static Palette> {
-    find(&std::fs::read_to_string(crate::system::state_dir()?.join(SAVED_FILE)).ok()?)
+pub fn saved(env: &Environment) -> Option<&'static Palette> {
+    find(&std::fs::read_to_string(env.state_dir()?.join(SAVED_FILE)).ok()?)
 }
 
-/// File in `system::state_dir()` that remembers the applied theme's slug.
+/// File in `Environment::state_dir` that remembers the applied theme's slug.
 pub const SAVED_FILE: &str = "theme";
 
 /// ANSI colour names in palette order, as most terminal configs spell them.

@@ -10,12 +10,13 @@ use crate::options::CliArgs;
 use crate::output::Reporter;
 use crate::packages::{PackageManager, Packages};
 use crate::programs::Programs;
-use crate::system::{Platform, Version};
+use crate::system::{Environment, Platform, Version};
 
 /// Everything a step needs: the options, the platform, output, programs, and network access.
 #[derive(Debug)]
 pub struct Context {
     pub args: CliArgs,
+    pub env: Environment,
     pub platform: Platform,
     pub out: Reporter,
     pub programs: Programs,
@@ -26,7 +27,13 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn new(args: CliArgs, platform: Platform, out: Reporter, programs: Programs) -> Self {
+    pub fn new(
+        args: CliArgs,
+        env: Environment,
+        platform: Platform,
+        out: Reporter,
+        programs: Programs,
+    ) -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(600)))
             .user_agent(concat!("devsetup/", env!("CARGO_PKG_VERSION")))
@@ -34,6 +41,7 @@ impl Context {
         let packages = Packages::new(PackageManager::for_platform(&platform));
         Self {
             args,
+            env,
             platform,
             out,
             programs,
@@ -55,7 +63,7 @@ impl Context {
         let mut request = self.http.get(url);
         // Unauthenticated GitHub API calls are limited to 60 per hour.
         if url.starts_with("https://api.github.com/")
-            && let Ok(token) = std::env::var("GITHUB_TOKEN")
+            && let Some(token) = self.env.github_token()
         {
             request = request.header("Authorization", &format!("Bearer {token}"));
         }

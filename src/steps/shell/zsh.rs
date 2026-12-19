@@ -36,11 +36,13 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         login_shell(ctx)?;
     }
 
-    let omz_dir = std::env::var_os("ZSH")
-        .map(PathBuf::from)
+    let omz_dir = ctx
+        .env
+        .oh_my_zsh_dir()
         .unwrap_or_else(|| ctx.platform.home().join(".oh-my-zsh"));
-    let custom_dir = std::env::var_os("ZSH_CUSTOM")
-        .map(PathBuf::from)
+    let custom_dir = ctx
+        .env
+        .oh_my_zsh_custom_dir()
         .unwrap_or_else(|| omz_dir.join("custom"));
     ctx.out.phase("oh-my-zsh");
     ctx.ensure_git_checkout(
@@ -74,7 +76,7 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
         .programs
         .capture("id", &["-un"])
         .map(|run| run.stdout.trim().to_string())
-        .unwrap_or_else(system::user_name);
+        .unwrap_or_else(|| ctx.env.user_name().to_string());
     let current = ctx
         .programs
         .capture("getent", &["passwd", &user])

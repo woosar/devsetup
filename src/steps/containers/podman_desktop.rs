@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use anyhow::Result;
 
 use crate::context::Context;
@@ -18,9 +16,12 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         .phase("A) Checking whether Podman Desktop is installed");
     if !ctx.packages.is_installed(&ctx.programs, WINGET_ID) {
         let manual = [
-            std::env::var_os("ProgramFiles").map(|dir| PathBuf::from(dir).join("Podman Desktop")),
-            std::env::var_os("LOCALAPPDATA")
-                .map(|dir| PathBuf::from(dir).join("Programs").join("podman-desktop")),
+            ctx.env
+                .program_files()
+                .map(|dir| dir.join("Podman Desktop")),
+            ctx.env
+                .local_app_data()
+                .map(|dir| dir.join("Programs").join("podman-desktop")),
         ]
         .into_iter()
         .flatten()

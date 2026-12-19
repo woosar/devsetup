@@ -1,4 +1,5 @@
-use crate::options::{THEME_SLUGS, saved_theme};
+use crate::options::THEME_SLUGS;
+use crate::options::palette::Palette;
 
 /// How one devsetup option is spelled on its command line.
 #[derive(Debug, Clone, Copy)]
@@ -92,12 +93,12 @@ pub const SPECS: [OptionSpec; 14] = [
 ];
 
 impl OptionSpec {
-    fn default_value(&self) -> OptionValue {
+    fn default_value(&self, saved_theme: Option<&Palette>) -> OptionValue {
         match self.kind {
             OptionKind::Flag { default_on, .. } => OptionValue::Flag(default_on),
             OptionKind::Value { default, .. } => OptionValue::Value(default.into()),
             OptionKind::Choice { choices, .. } => {
-                let saved = saved_theme()
+                let saved = saved_theme
                     .map(|palette| palette.slug)
                     .filter(|slug| choices.contains(slug));
                 OptionValue::Value(saved.unwrap_or(choices[0]).into())
@@ -137,8 +138,12 @@ pub struct RunOptions {
 }
 
 impl RunOptions {
-    pub fn new() -> Self {
-        let start: Vec<OptionValue> = SPECS.iter().map(OptionSpec::default_value).collect();
+    /// `saved_theme` is the one the last run applied.
+    pub fn new(saved_theme: Option<&Palette>) -> Self {
+        let start: Vec<OptionValue> = SPECS
+            .iter()
+            .map(|spec| spec.default_value(saved_theme))
+            .collect();
         Self {
             values: start.clone(),
             start,
@@ -203,12 +208,12 @@ mod tests {
 
     #[test]
     fn defaults_pass_nothing() {
-        assert!(RunOptions::new().args(Purpose::Run).is_empty());
+        assert!(RunOptions::new(None).args(Purpose::Run).is_empty());
     }
 
     #[test]
     fn inverted_flags_and_values_are_passed_when_changed() {
-        let mut options = RunOptions::new();
+        let mut options = RunOptions::new(None);
         options.toggle(5);
         options.set_text(9, "lts".into());
         assert_eq!(
@@ -223,7 +228,7 @@ mod tests {
             .iter()
             .position(|spec| spec.label == "terminal theme")
             .unwrap();
-        let mut options = RunOptions::new();
+        let mut options = RunOptions::new(None);
         let OptionValue::Value(first) = options.value(theme).clone() else {
             panic!("theme is a choice")
         };
@@ -239,7 +244,7 @@ mod tests {
 
     #[test]
     fn scan_leaves_out_mode_and_log_dir() {
-        let mut options = RunOptions::new();
+        let mut options = RunOptions::new(None);
         options.toggle(DRY_RUN);
         options.set_text(13, "/tmp/logs".into());
         assert!(options.args(Purpose::Scan).is_empty());

@@ -83,7 +83,7 @@ fn gcc_version(programs: &Programs) -> String {
 fn run_windows(ctx: &mut Context) -> Result<()> {
     ctx.out
         .phase("A) Checking for the MSVC C++ build tools (vswhere)");
-    if let Some(instance) = vswhere(&ctx.programs, &["-requires", VC_COMPONENT])
+    if let Some(instance) = vswhere(ctx, &["-requires", VC_COMPONENT])
         .into_iter()
         .next()
     {
@@ -106,7 +106,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
 
     // Build Tools without the C++ workload: winget would see them as installed and do
     // nothing, so the workload is added through the Visual Studio Installer instead.
-    if let Some(instance) = vswhere(&ctx.programs, &["-products", BUILD_TOOLS_PRODUCT])
+    if let Some(instance) = vswhere(ctx, &["-products", BUILD_TOOLS_PRODUCT])
         .into_iter()
         .next()
     {
@@ -127,7 +127,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             );
             return Ok(());
         }
-        let setup = installer_dir().join("setup.exe");
+        let setup = installer_dir(ctx).join("setup.exe");
         let setup = setup.to_string_lossy();
         let run = ctx.programs.run_logged(
             &ctx.out,
@@ -173,7 +173,7 @@ fn finish_install(ctx: &mut Context, code: i32) -> Result<()> {
     if code != 0 && code != REBOOT_REQUIRED {
         bail!("the Visual Studio Installer exited with code {code}");
     }
-    let Some(instance) = vswhere(&ctx.programs, &["-requires", VC_COMPONENT])
+    let Some(instance) = vswhere(ctx, &["-requires", VC_COMPONENT])
         .into_iter()
         .next()
     else {
@@ -229,7 +229,7 @@ fn update_build_tools(ctx: &mut Context, current: &str) -> Result<()> {
         return Ok(());
     }
     ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?;
-    let new = vswhere(&ctx.programs, &["-requires", VC_COMPONENT])
+    let new = vswhere(ctx, &["-requires", VC_COMPONENT])
         .into_iter()
         .next()
         .map(|instance| instance.version())
@@ -241,9 +241,9 @@ fn update_build_tools(ctx: &mut Context, current: &str) -> Result<()> {
     Ok(())
 }
 
-fn installer_dir() -> PathBuf {
-    std::env::var_os("ProgramFiles(x86)")
-        .map(PathBuf::from)
+fn installer_dir(ctx: &Context) -> PathBuf {
+    ctx.env
+        .program_files_x86()
         .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"))
         .join("Microsoft Visual Studio")
         .join("Installer")
@@ -251,14 +251,15 @@ fn installer_dir() -> PathBuf {
 
 /// Visual Studio instances (full IDE editions and Build Tools) matching `filter`, newest
 /// first. vswhere ships with the Visual Studio Installer, so no installer means none.
-fn vswhere(programs: &Programs, filter: &[&str]) -> Vec<VsInstance> {
-    let vswhere = installer_dir().join("vswhere.exe");
+fn vswhere(ctx: &Context, filter: &[&str]) -> Vec<VsInstance> {
+    let vswhere = installer_dir(ctx).join("vswhere.exe");
     let mut args = vec!["-latest", "-format", "json", "-utf8"];
     if !filter.contains(&"-products") {
         args.extend(["-products", "*"]);
     }
     args.extend_from_slice(filter);
-    let Some(run) = programs
+    let Some(run) = ctx
+        .programs
         .capture(&vswhere.to_string_lossy(), &args)
         .filter(|run| run.success())
     else {

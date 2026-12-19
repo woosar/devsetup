@@ -4,6 +4,7 @@ use anyhow::{Context as _, Result, bail};
 
 use crate::options::{PrereleaseSteps, palette};
 use crate::step::{Step, UnknownStep};
+use crate::system::Environment;
 
 const USAGE: &str = "\
 usage: devsetup [options]
@@ -175,11 +176,11 @@ impl CliArgs {
     }
 
     /// The theme `--theme` picked, else the last applied one, else Osaka Jade.
-    pub fn palette(&self) -> &'static palette::Palette {
+    pub fn palette(&self, env: &Environment) -> &'static palette::Palette {
         self.theme
             .as_deref()
             .and_then(palette::find)
-            .or_else(palette::saved)
+            .or_else(|| palette::saved(env))
             .unwrap_or(&palette::OSAKA_JADE)
     }
 
@@ -239,7 +240,14 @@ mod tests {
     #[test]
     fn theme_is_validated_and_normalised() {
         let parse = |value: &str| CliArgs::parse(vec!["--theme".into(), value.into()]);
-        assert_eq!(parse("Gruvbox").unwrap().unwrap().palette().slug, "gruvbox");
+        assert_eq!(
+            parse("Gruvbox")
+                .unwrap()
+                .unwrap()
+                .palette(&Environment::default())
+                .slug,
+            "gruvbox"
+        );
         assert!(parse("solarized").is_err());
         assert!(CliArgs::parse(Vec::new()).unwrap().unwrap().theme.is_none());
     }

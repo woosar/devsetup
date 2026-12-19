@@ -196,13 +196,10 @@ fn latest_gallery_version(ctx: &Context, module: &str) -> Option<String> {
 
 fn nerd_font(ctx: &mut Context) -> Result<()> {
     let dirs: Vec<PathBuf> = [
-        std::env::var_os("LOCALAPPDATA").map(|dir| {
-            PathBuf::from(dir)
-                .join("Microsoft")
-                .join("Windows")
-                .join("Fonts")
-        }),
-        std::env::var_os("WINDIR").map(|dir| PathBuf::from(dir).join("Fonts")),
+        ctx.env
+            .local_app_data()
+            .map(|dir| dir.join("Microsoft").join("Windows").join("Fonts")),
+        ctx.env.windows_dir().map(|dir| dir.join("Fonts")),
     ]
     .into_iter()
     .flatten()

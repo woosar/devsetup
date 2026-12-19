@@ -4,8 +4,8 @@ use crate::context::Context;
 use crate::programs::Programs;
 
 pub fn local_app_data(ctx: &Context) -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
+    ctx.env
+        .local_app_data()
         .unwrap_or_else(|| ctx.platform.home().join(r"AppData\Local"))
 }
 

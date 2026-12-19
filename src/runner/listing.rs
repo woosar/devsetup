@@ -4,6 +4,7 @@ use crate::options::CliArgs;
 use crate::output::OutputTarget;
 use crate::runner::prepared::Prepared;
 use crate::step::Step;
+use crate::system::Environment;
 
 /// One step as `--list` shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,8 +53,8 @@ impl Listing {
 }
 
 /// Every step this platform supports, marked with whether `args` select it.
-pub fn listing(args: CliArgs) -> Result<Listing> {
-    let prepared = Prepared::new(args, OutputTarget::Console)?;
+pub fn listing(args: CliArgs, env: &Environment) -> Result<Listing> {
+    let prepared = Prepared::new(args, env, OutputTarget::Console)?;
     let selected = prepared.selected();
     let ctx = prepared.context();
     let steps = prepared

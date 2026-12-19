@@ -42,7 +42,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 /// PATH already has it. Nothing to do when there is no protoc (e.g. a dry run before install).
 fn persist_windows_path(ctx: &mut Context) -> Result<()> {
     ctx.programs.refresh_path(&ctx.platform);
-    let Some(dir) = windows_protoc(&ctx.programs)
+    let Some(dir) = windows_protoc(ctx)
         .as_deref()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
@@ -66,13 +66,15 @@ fn persist_windows_path(ctx: &mut Context) -> Result<()> {
 
 /// The protoc a new terminal should run: the one on the search PATH, else where winget puts
 /// it -- the Links folder of a portable install, or the package folder itself.
-fn windows_protoc(programs: &Programs) -> Option<PathBuf> {
-    if let Some(found) = programs.find("protoc") {
+fn windows_protoc(ctx: &Context) -> Option<PathBuf> {
+    if let Some(found) = ctx.programs.find("protoc") {
         return Some(found);
     }
     let roots: Vec<PathBuf> = [
-        std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join(r"Microsoft\WinGet")),
-        std::env::var_os("ProgramFiles").map(|dir| PathBuf::from(dir).join("WinGet")),
+        ctx.env
+            .local_app_data()
+            .map(|dir| dir.join(r"Microsoft\WinGet")),
+        ctx.env.program_files().map(|dir| dir.join("WinGet")),
     ]
     .into_iter()
     .flatten()

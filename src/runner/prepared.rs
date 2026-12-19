@@ -8,7 +8,7 @@ use crate::output::{Output, OutputTarget, Reporter};
 use crate::programs::Programs;
 use crate::runner::refused::Refused;
 use crate::step::Step;
-use crate::system::Platform;
+use crate::system::{Environment, Platform};
 
 /// The platform, the options and every step this platform supports.
 #[derive(Debug)]
@@ -20,11 +20,11 @@ pub struct Prepared {
 impl Prepared {
     /// Checks that devsetup can run here and puts together what a run needs. Its output goes to
     /// `target`.
-    pub fn new(args: CliArgs, target: OutputTarget) -> Result<Self> {
-        let platform = Platform::detect().map_err(|err| Refused::new(format!("{err:#}")))?;
+    pub fn new(args: CliArgs, env: &Environment, target: OutputTarget) -> Result<Self> {
+        let platform = Platform::detect(env).map_err(|err| Refused::new(format!("{err:#}")))?;
         let output = Arc::new(Output::new(target));
-        let mut programs = Programs::new(Arc::clone(&output));
-        if platform.is_linux() && programs.is_root() && std::env::var_os("SUDO_USER").is_some() {
+        let mut programs = Programs::new(Arc::clone(&output), env.clone());
+        if platform.is_linux() && programs.is_root() && env.is_started_by_sudo() {
             bail!(Refused::new(format!(
                 "do not run devsetup with sudo.\nIt installs most tools into your home directory and calls sudo itself where root is needed.\nRun it again as your normal user: devsetup {}",
                 std::env::args().skip(1).collect::<Vec<_>>().join(" ")
@@ -71,7 +71,13 @@ impl Prepared {
             );
         }
         Ok(Self {
-            ctx: Context::new(args, platform, Reporter::new(output), programs),
+            ctx: Context::new(
+                args,
+                env.clone(),
+                platform,
+                Reporter::new(output, env),
+                programs,
+            ),
             steps,
         })
     }

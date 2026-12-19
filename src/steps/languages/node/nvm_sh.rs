@@ -62,8 +62,8 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
 }
 
 fn nvm_dir(ctx: &Context) -> PathBuf {
-    std::env::var_os("NVM_DIR")
-        .map(PathBuf::from)
+    ctx.env
+        .nvm_dir()
         .unwrap_or_else(|| ctx.platform.home().join(".nvm"))
 }
 

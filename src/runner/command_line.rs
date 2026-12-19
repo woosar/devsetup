@@ -4,17 +4,18 @@ use crate::options::CliArgs;
 use crate::output::OutputTarget;
 use crate::runner::refused::Refused;
 use crate::runner::{CancelToken, Listing, Outcome, execute, listing};
+use crate::system::Environment;
 
 /// The command-line entry: parses `args`, then lists or runs the steps on the console.
-pub fn run(args: Vec<String>) -> Result<i32> {
+pub fn run(args: Vec<String>, env: &Environment) -> Result<i32> {
     let Some(args) = CliArgs::parse(args)? else {
         println!("{}", CliArgs::usage());
         return Ok(0);
     };
     let result = if args.list {
-        listing(args).map(print_listing)
+        listing(args, env).map(print_listing)
     } else {
-        execute(args, OutputTarget::Console, &CancelToken::new()).map(print_log_path)
+        execute(args, env, OutputTarget::Console, &CancelToken::new()).map(print_log_path)
     };
     match result {
         Err(err) if err.downcast_ref::<Refused>().is_some() => {

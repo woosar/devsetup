@@ -3,9 +3,11 @@ use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
+use crate::options::saved_theme;
 use crate::output::{Event, Record};
 use crate::runner::{CancelToken, Outcome, StepInfo};
 use crate::step::Step;
+use crate::system::Environment;
 use crate::tui::data_structures::{
     AppEvent, OptionValue, Plan, Purpose, RunOptions, SPECS, ScanState, StepReport, Tone,
     run_options, step_report,
@@ -112,6 +114,8 @@ pub struct App {
     pub restart_prompt: bool,
     /// This session was started by the restart it scheduled.
     pub resumed: bool,
+    /// What the runs it starts get as their environment.
+    pub env: Environment,
     queued: Option<(Vec<String>, Vec<Step>)>,
     scan_generation: u64,
     tx: Sender<AppEvent>,
@@ -122,11 +126,11 @@ const ONLY_FLAG: &str = "--only";
 const PAGE: usize = 10;
 
 impl App {
-    pub fn new(resumed: bool) -> Self {
+    pub fn new(resumed: bool, env: Environment) -> Self {
         let (tx, rx) = mpsc::channel();
         let mut app = Self {
             plan: Plan::new(),
-            options: RunOptions::new(),
+            options: RunOptions::new(saved_theme(&env)),
             screen: Screen::Plan,
             focus: Focus::Steps,
             step_cursor: 0,
@@ -144,6 +148,7 @@ impl App {
             pending: None,
             restart_prompt: false,
             resumed,
+            env,
             queued: None,
             scan_generation: 0,
             tx,
@@ -246,7 +251,13 @@ impl App {
             self.plan.prerelease_args(),
         ]
         .concat();
-        helpers::spawn_scan(self.scan_generation, args, check, self.tx.clone());
+        helpers::spawn_scan(
+            self.scan_generation,
+            args,
+            check,
+            self.env.clone(),
+            self.tx.clone(),
+        );
     }
 
     /// A run changed the machine, so the last check no longer says what the steps would do.
@@ -538,7 +549,7 @@ impl App {
             return;
         };
         let cancel = CancelToken::new();
-        helpers::start_run(args, cancel.clone(), self.tx.clone());
+        helpers::start_run(args, cancel.clone(), self.env.clone(), self.tx.clone());
         self.run = Some(RunState {
             expected,
             reports: Vec::new(),

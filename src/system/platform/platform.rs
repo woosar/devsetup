@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 
+use crate::system::environment::Environment;
 use crate::system::platform::cpu_arch::CpuArch;
 use crate::system::platform::os::{LinuxHost, Os};
 use crate::system::platform::os_release::OsRelease;
@@ -18,11 +19,9 @@ pub struct Platform {
 }
 
 impl Platform {
-    pub fn detect() -> Result<Self> {
+    pub fn detect(env: &Environment) -> Result<Self> {
         let arch = CpuArch::detect()?;
-        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-            .map(PathBuf::from)
-            .context("cannot determine the home directory")?;
+        let home = env.home().context("cannot determine the home directory")?;
         let (os, name) = match std::env::consts::OS {
             "windows" => (Os::Windows, "Windows".to_string()),
             "linux" => {
