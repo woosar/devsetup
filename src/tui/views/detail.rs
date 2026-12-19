@@ -5,20 +5,24 @@ use ratatui::widgets::Paragraph;
 
 use crate::output::Record;
 use crate::runner::StepInfo;
-use crate::tui::data_structures::{App, Plan, Tone};
-use crate::tui::views::common::{self, bold, cell, dim, fg};
+use crate::tui::app::App;
+use crate::tui::plan::Plan;
+use crate::tui::report::StepReport;
+use crate::tui::tone::Tone;
+use crate::tui::views::common::{self, PaneStyle, bold, cell, dim, fg};
 
 const TOOL_WIDTH: usize = 22;
 const STATUS_WIDTH: usize = 14;
 const VERSION_WIDTH: usize = 14;
 const MAX_RECORD_ROWS: u16 = 12;
 
-pub fn draw(frame: &mut Frame, app: &App) {
+/// The results and the transcript of the selected step, the latter from `first_line` on.
+pub fn draw(frame: &mut Frame, app: &App, first_line: usize) {
     let Some(step) = app.cursor_step() else {
         return;
     };
-    let plan = &app.plan;
-    let records = plan.report(step).map_or(0, |report| report.records.len()) as u16;
+    let plan = app.plan();
+    let records = plan.report(step).map_or(0, |report| report.records().len()) as u16;
     let [header, results, transcript, keys] = Layout::vertical([
         Constraint::Length(common::HEADER_HEIGHT),
         Constraint::Length(records.clamp(1, MAX_RECORD_ROWS) + 3),
@@ -34,7 +38,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         .collect();
     common::header(frame, header, app, context);
     draw_results(frame, results, plan, step);
-    draw_transcript(frame, transcript, app, plan, step);
+    draw_transcript(frame, transcript, plan.report(step), first_line);
     common::keybar(
         frame,
         keys,
@@ -53,11 +57,11 @@ fn draw_results(frame: &mut Frame, area: Rect, plan: &Plan, step: &StepInfo) {
     let rows = plan
         .report(step)
         .into_iter()
-        .flat_map(|report| report.records.iter())
+        .flat_map(|report| report.records().iter())
         .map(record_row);
     let lines: Vec<Line> = std::iter::once(header).chain(rows).collect();
     frame.render_widget(
-        Paragraph::new(lines).block(common::pane(step.label().to_string(), false)),
+        Paragraph::new(lines).block(common::pane(step.label().to_string(), PaneStyle::Quiet)),
         area,
     );
 }
@@ -84,16 +88,18 @@ pub fn record_row(record: &Record) -> Line<'static> {
     ])
 }
 
-fn draw_transcript(frame: &mut Frame, area: Rect, app: &App, plan: &Plan, step: &StepInfo) {
-    let lines: Vec<Line> = plan
-        .report(step)
+fn draw_transcript(frame: &mut Frame, area: Rect, report: Option<&StepReport>, first_line: usize) {
+    let lines: Vec<Line> = report
         .into_iter()
-        .flat_map(|report| report.lines.iter())
+        .flat_map(|report| report.lines())
         .map(common::output_line)
         .collect();
-    let visible = common::window(lines, common::inner_height(area), Some(app.detail_scroll));
+    let visible = common::window(lines, common::inner_height(area), Some(first_line));
     frame.render_widget(
-        Paragraph::new(visible).block(common::pane("Dry-run transcript".into(), true)),
+        Paragraph::new(visible).block(common::pane(
+            "Dry-run transcript".into(),
+            PaneStyle::Focused,
+        )),
         area,
     );
 }

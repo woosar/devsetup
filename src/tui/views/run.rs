@@ -4,17 +4,16 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Gauge, Paragraph};
 
-use crate::tui::data_structures::tone::{ACCENT, BORDER, SELECTED_BG};
-use crate::tui::data_structures::{App, RunState, StepState, Tone};
-use crate::tui::views::common::{self, bold, cell, dim, fg};
+use crate::tui::app::App;
+use crate::tui::report::StepReport;
+use crate::tui::run::{ActiveRun, LogRange, StepState};
+use crate::tui::tone::{ACCENT, BORDER, SELECTED_BG, Tone};
+use crate::tui::views::common::{self, PaneStyle, bold, cell, dim, fg};
 
 const STEPS_WIDTH: u16 = 48;
 const NAME_WIDTH: usize = 18;
 
-pub fn draw(frame: &mut Frame, app: &App) {
-    let Some(run) = &app.run else {
-        return;
-    };
+pub fn draw(frame: &mut Frame, app: &App, run: &ActiveRun) {
     let [header, progress, body, keys] = Layout::vertical([
         Constraint::Length(common::HEADER_HEIGHT),
         Constraint::Length(3),
@@ -29,7 +28,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
     common::header(frame, header, app, common::platform_context(app));
     draw_progress(frame, progress, run);
-    draw_steps(frame, steps, run, app.tick);
+    draw_steps(frame, steps, run, app.tick());
     draw_log(frame, log, run);
     common::keybar(
         frame,
@@ -44,13 +43,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
     );
 }
 
-pub fn format_elapsed(run: &RunState) -> String {
-    let seconds = run.elapsed().as_secs();
-    format!("{:02}:{:02}", seconds / 60, seconds % 60)
-}
-
-fn draw_progress(frame: &mut Frame, area: Rect, run: &RunState) {
-    let (done, total) = run.progress();
+fn draw_progress(frame: &mut Frame, area: Rect, run: &ActiveRun) {
+    let (done, total) = (run.done_count(), run.step_count());
     let ratio = if total == 0 {
         0.0
     } else {
@@ -58,12 +52,14 @@ fn draw_progress(frame: &mut Frame, area: Rect, run: &RunState) {
     };
     let current = run
         .current()
-        .filter(|_| run.running())
-        .map(|report| format!(" · {}", report.label))
+        .map(|report| format!(" · {}", report.label()))
         .unwrap_or_default();
-    let label = format!("{done}/{total} steps{current} · {}", format_elapsed(run));
+    let label = format!(
+        "{done}/{total} steps{current} · {}",
+        common::format_elapsed(run.elapsed())
+    );
     let gauge = Gauge::default()
-        .block(common::pane("Progress".into(), false))
+        .block(common::pane("Progress".into(), PaneStyle::Quiet))
         .gauge_style(Style::new().fg(ACCENT).bg(BORDER))
         .ratio(ratio.clamp(0.0, 1.0))
         .label(Span::styled(
@@ -73,12 +69,12 @@ fn draw_progress(frame: &mut Frame, area: Rect, run: &RunState) {
     frame.render_widget(gauge, area);
 }
 
-fn draw_steps(frame: &mut Frame, area: Rect, run: &RunState, tick: usize) {
+fn draw_steps(frame: &mut Frame, area: Rect, run: &ActiveRun, tick: usize) {
     let lines: Vec<Line> = (0..run.step_count())
         .map(|index| step_line(run, index, tick))
         .collect();
-    let (done, total) = run.progress();
-    let running = usize::from(run.running() && run.current().is_some());
+    let (done, total) = (run.done_count(), run.step_count());
+    let running = usize::from(run.current().is_some());
     let footer = Line::from(Span::styled(
         format!(
             " {done} done · {running} running · {} queued ",
@@ -87,14 +83,15 @@ fn draw_steps(frame: &mut Frame, area: Rect, run: &RunState, tick: usize) {
         dim(),
     ));
     frame.render_widget(
-        Paragraph::new(lines).block(common::pane("Steps".into(), false).title_bottom(footer)),
+        Paragraph::new(lines)
+            .block(common::pane("Steps".into(), PaneStyle::Quiet).title_bottom(footer)),
         area,
     );
 }
 
-fn step_line(run: &RunState, index: usize, tick: usize) -> Line<'static> {
+fn step_line(run: &ActiveRun, index: usize, tick: usize) -> Line<'static> {
     let state = run.step_state(index);
-    let report = run.reports.get(index);
+    let report = run.reports().get(index);
     let (icon, tone) = match state {
         StepState::Done => ("✓", Tone::Ok),
         StepState::Failed => ("✗", Tone::Fail),
@@ -102,12 +99,9 @@ fn step_line(run: &RunState, index: usize, tick: usize) -> Line<'static> {
         StepState::Queued => ("·", Tone::Dim),
     };
     let status = match (state, report) {
-        (StepState::Running, Some(report)) => report
-            .lines
-            .last()
-            .map_or("starting…".to_string(), |line| line.text.clone()),
-        (StepState::Done | StepState::Failed, Some(report)) => report.outcome().action,
-        _ => "queued".into(),
+        (StepState::Running, Some(report)) => last_line(report),
+        (StepState::Done | StepState::Failed, Some(report)) => report.row().action().to_string(),
+        (StepState::Queued, _) | (_, None) => "queued".into(),
     };
     let row_style = if state == StepState::Running {
         Style::new().bg(SELECTED_BG)
@@ -121,32 +115,41 @@ fn step_line(run: &RunState, index: usize, tick: usize) -> Line<'static> {
     };
     Line::from(vec![
         Span::styled(format!("{icon} "), fg(tone)),
-        Span::styled(cell(&run.step_name(index), NAME_WIDTH), name_style),
+        Span::styled(cell(run.step_name(index), NAME_WIDTH), name_style),
         Span::styled(status, fg(tone)),
     ])
     .style(row_style)
 }
 
-fn draw_log(frame: &mut Frame, area: Rect, run: &RunState) {
-    let (title, lines) = if run.whole_log {
-        ("Log · all steps".to_string(), whole_log(run))
-    } else {
-        step_log(run)
+fn last_line(report: &StepReport) -> String {
+    report
+        .lines()
+        .last()
+        .map_or("starting…", |line| line.text())
+        .to_string()
+}
+
+fn draw_log(frame: &mut Frame, area: Rect, run: &ActiveRun) {
+    let (title, lines) = match run.log().range() {
+        LogRange::AllSteps => ("Log · all steps".to_string(), whole_log(run)),
+        LogRange::CurrentStep => step_log(run),
     };
-    let mode = if run.follow {
-        "following"
-    } else {
-        "scrolled — f follows"
+    let first_line = run.log().first_line();
+    let mode = match first_line {
+        None => "following",
+        Some(_) => "scrolled — f follows",
     };
-    let offset = (!run.follow).then_some(run.scroll);
-    let visible = common::window(lines, common::inner_height(area), offset);
+    let visible = common::window(lines, common::inner_height(area), first_line);
     frame.render_widget(
-        Paragraph::new(visible).block(common::pane(format!("{title} · {mode}"), true)),
+        Paragraph::new(visible).block(common::pane(
+            format!("{title} · {mode}"),
+            PaneStyle::Focused,
+        )),
         area,
     );
 }
 
-fn step_log(run: &RunState) -> (String, Vec<Line<'static>>) {
+fn step_log(run: &ActiveRun) -> (String, Vec<Line<'static>>) {
     let Some(report) = run.current() else {
         return (
             "Log".into(),
@@ -154,20 +157,20 @@ fn step_log(run: &RunState) -> (String, Vec<Line<'static>>) {
         );
     };
     (
-        format!("Log · {}", report.label),
-        report.lines.iter().map(common::output_line).collect(),
+        format!("Log · {}", report.label()),
+        report.lines().iter().map(common::output_line).collect(),
     )
 }
 
-fn whole_log(run: &RunState) -> Vec<Line<'static>> {
-    run.reports
+fn whole_log(run: &ActiveRun) -> Vec<Line<'static>> {
+    run.reports()
         .iter()
         .flat_map(|report| {
             let title = Line::from(Span::styled(
-                format!("── {}", report.label),
+                format!("── {}", report.label()),
                 bold(Tone::Install),
             ));
-            std::iter::once(title).chain(report.lines.iter().map(common::output_line))
+            std::iter::once(title).chain(report.lines().iter().map(common::output_line))
         })
         .collect()
 }

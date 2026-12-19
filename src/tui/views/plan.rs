@@ -4,12 +4,13 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use crate::options::{RunMode, Track};
 use crate::runner::StepInfo;
-use crate::tui::data_structures::tone::SELECTED_BG;
-use crate::tui::data_structures::{
-    App, Focus, OptionKind, OptionValue, Plan, SPECS, ScanState, Tone,
-};
-use crate::tui::views::common::{self, bold, cell, dim, fg};
+use crate::tui::app::{App, Focus};
+use crate::tui::options::{OptionValue, RunOption, Switch};
+use crate::tui::plan::{CheckState, Freshness, Plan, StepChoice};
+use crate::tui::tone::Tone;
+use crate::tui::views::common::{self, PaneStyle, RowStyle, bold, cell, dim, fg};
 use crate::tui::views::detail;
 
 const ID_WIDTH: usize = 17;
@@ -48,49 +49,67 @@ pub fn draw(frame: &mut Frame, app: &App) {
 }
 
 fn header_context(app: &App) -> Vec<Span<'static>> {
-    let status = match (app.scan_stale, &app.plan.scan) {
-        (true, _) => Span::styled("  ·  options changed — r checks again", fg(Tone::Update)),
-        (false, ScanState::Scanning) => Span::styled(
-            format!("  ·  {} checking (dry run)", common::spinner(app.tick)),
-            fg(Tone::Running),
-        ),
-        (false, ScanState::Idle) => Span::styled("  ·  not checked — r checks", fg(Tone::Update)),
-        (false, ScanState::Ready | ScanState::Failed(_)) => {
-            Span::styled("  ·  check up to date", dim())
-        }
-    };
     common::platform_context(app)
         .into_iter()
-        .chain([status])
+        .chain([check_status(app)])
         .collect()
+}
+
+/// Whether the plan shows what a check found, and what to do if not.
+fn check_status(app: &App) -> Span<'static> {
+    let plan = app.plan();
+    match (plan.freshness(), plan.check()) {
+        (Freshness::OptionsChanged, _) => {
+            Span::styled("  ·  options changed — r checks again", fg(Tone::Update))
+        }
+        (Freshness::Current, CheckState::Checking) => Span::styled(
+            format!("  ·  {} checking (dry run)", common::spinner(app.tick())),
+            fg(Tone::Running),
+        ),
+        (Freshness::Current, CheckState::NotChecked) => {
+            Span::styled("  ·  not checked — r checks", fg(Tone::Update))
+        }
+        (Freshness::Current, CheckState::Failed(_)) => {
+            Span::styled("  ·  check failed — r checks again", fg(Tone::Fail))
+        }
+        (Freshness::Current, CheckState::Done) => Span::styled("  ·  check up to date", dim()),
+    }
 }
 
 // steps
 
 fn draw_steps(frame: &mut Frame, area: Rect, app: &App) {
-    let focused = app.focus == Focus::Steps;
-    let plan = &app.plan;
-    let problem = match &plan.scan {
-        ScanState::Failed(err) => Some(Line::from(Span::styled(
+    let plan = app.plan();
+    // Only the pane the keys work in shows its cursor.
+    let (pane_style, cursor) = match app.focus() {
+        Focus::Steps => (PaneStyle::Focused, Some(app.step_cursor())),
+        Focus::Options | Focus::Editing(_) => (PaneStyle::Quiet, None),
+    };
+    let problem = match plan.check() {
+        CheckState::Failed(err) => Some(Line::from(Span::styled(
             format!("check failed: {}", err.lines().next().unwrap_or_default()),
             fg(Tone::Fail),
         ))),
-        _ => None,
+        CheckState::NotChecked | CheckState::Checking | CheckState::Done => None,
     };
     let rows = plan
         .steps()
         .iter()
         .enumerate()
-        .map(|(index, step)| step_row(plan, step, focused && index == app.step_cursor));
+        .map(|(index, step)| step_row(plan, step, RowStyle::at(index, cursor)));
     let lines: Vec<Line> = std::iter::once(column_header())
         .chain(problem.clone())
         .chain(rows)
         .collect();
-    let cursor_line = app.step_cursor + 1 + usize::from(problem.is_some());
+    let cursor_line = app.step_cursor() + 1 + usize::from(problem.is_some());
 
     let block = common::pane(
-        format!("Steps · {} selected", selected_count(plan)),
-        focused,
+        format!(
+            "Steps · {} of {} selected",
+            plan.selected().len(),
+            plan.steps().len()
+        ),
+        pane_style,
     )
     .title_bottom(totals(plan));
     let visible = common::scrolled(lines, cursor_line, common::inner_height(area));
@@ -107,25 +126,15 @@ fn column_header() -> Line<'static> {
     Line::from(Span::styled(text, bold(Tone::Dim)))
 }
 
-fn step_row(plan: &Plan, step: &StepInfo, highlighted: bool) -> Line<'static> {
-    let selected = plan.selected(step);
-    let outcome = plan.outcome(step);
-    let checkbox = match (step.runs(), selected) {
-        (false, _) => "[-]",
-        (true, true) => "[x]",
-        (true, false) => "[ ]",
+fn step_row(plan: &Plan, step: &StepInfo, style: RowStyle) -> Line<'static> {
+    let row = plan.row(step);
+    let (checkbox, checkbox_style, text_style) = match plan.choice(step) {
+        StepChoice::Off => ("[-]", dim(), dim()),
+        StepChoice::Selected => ("[x]", fg(Tone::Install), Style::new()),
+        StepChoice::Deselected => ("[ ]", dim(), dim()),
     };
-    let row_style = if highlighted {
-        Style::new().bg(SELECTED_BG)
-    } else {
-        Style::new()
-    };
-    let text_style = if selected { Style::new() } else { dim() };
     Line::from(vec![
-        Span::styled(
-            format!("{checkbox} "),
-            if selected { fg(Tone::Install) } else { dim() },
-        ),
+        Span::styled(format!("{checkbox} "), checkbox_style),
         Span::styled(step.id().id(), text_style),
         Span::styled(
             cell(
@@ -134,38 +143,21 @@ fn step_row(plan: &Plan, step: &StepInfo, highlighted: bool) -> Line<'static> {
             ),
             fg(Tone::Update),
         ),
-        Span::styled(cell(&outcome.installed, VERSION_WIDTH), dim()),
-        Span::styled(cell(&outcome.latest, VERSION_WIDTH), text_style),
-        Span::styled(outcome.action, fg(outcome.tone)),
+        Span::styled(cell(row.installed(), VERSION_WIDTH), dim()),
+        Span::styled(cell(row.latest(), VERSION_WIDTH), text_style),
+        Span::styled(row.action().to_string(), fg(row.tone())),
     ])
-    .style(row_style)
+    .style(style.style())
 }
 
 fn prerelease_mark(plan: &Plan, step: &StepInfo) -> &'static str {
-    if plan.prerelease(step) {
-        PRERELEASE_MARK
-    } else {
-        ""
+    match plan.track(step) {
+        Track::Prerelease => PRERELEASE_MARK,
+        Track::Stable => "",
     }
 }
 
-fn selected_count(plan: &Plan) -> String {
-    format!("{} of {}", plan.selected_ids().len(), plan.steps().len())
-}
-
 fn totals(plan: &Plan) -> Line<'static> {
-    let outcomes: Vec<Tone> = plan
-        .steps()
-        .iter()
-        .filter(|step| plan.selected(step))
-        .map(|step| plan.outcome(step).tone)
-        .collect();
-    let count = |tone: Tone| {
-        outcomes
-            .iter()
-            .filter(|candidate| **candidate == tone)
-            .count()
-    };
     let parts = [
         (Tone::Update, "to update"),
         (Tone::Install, "to install"),
@@ -174,8 +166,9 @@ fn totals(plan: &Plan) -> Line<'static> {
     ];
     let spans = parts
         .iter()
-        .filter(|(tone, _)| count(*tone) > 0)
-        .map(|(tone, label)| Span::styled(format!(" {} {label} ", count(*tone)), fg(*tone)));
+        .map(|(tone, label)| (plan.count(*tone), tone, label))
+        .filter(|(count, ..)| *count > 0)
+        .map(|(count, tone, label)| Span::styled(format!(" {count} {label} "), fg(*tone)));
     Line::from(spans.collect::<Vec<_>>())
 }
 
@@ -184,7 +177,7 @@ fn totals(plan: &Plan) -> Line<'static> {
 fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     let Some(step) = app.cursor_step() else {
         frame.render_widget(
-            Paragraph::new("").block(common::pane("Details".into(), false)),
+            Paragraph::new("").block(common::pane("Details".into(), PaneStyle::Quiet)),
             area,
         );
         return;
@@ -197,10 +190,9 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         )),
     ];
     if step.offers_prerelease() {
-        let (track, tone) = if app.plan.prerelease(step) {
-            ("prerelease (RC / preview)", Tone::Update)
-        } else {
-            ("latest stable", Tone::Plain)
+        let (track, tone) = match app.plan().track(step) {
+            Track::Prerelease => ("prerelease (RC / preview)", Tone::Update),
+            Track::Stable => ("latest stable", Tone::Plain),
         };
         lines.push(Line::from(vec![
             Span::styled("track: ", dim()),
@@ -209,11 +201,11 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         ]));
     }
     lines.push(Line::default());
-    let report = app.plan.report(step);
+    let report = app.plan().report(step);
     lines.extend(
         report
             .iter()
-            .flat_map(|report| report.records.iter().take(MAX_DETAIL_RECORDS))
+            .flat_map(|report| report.records().iter().take(MAX_DETAIL_RECORDS))
             .map(detail::record_row),
     );
     lines.extend(
@@ -229,7 +221,10 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         )));
     }
     frame.render_widget(
-        Paragraph::new(lines).block(common::pane(format!("Details · {}", step.id()), false)),
+        Paragraph::new(lines).block(common::pane(
+            format!("Details · {}", step.id()),
+            PaneStyle::Quiet,
+        )),
         area,
     );
 }
@@ -237,47 +232,47 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
 // options
 
 fn draw_options(frame: &mut Frame, area: Rect, app: &App) {
-    let focused = app.focus == Focus::Options;
-    let lines: Vec<Line> = SPECS
+    let (pane_style, cursor, draft) = match app.focus() {
+        Focus::Steps => (PaneStyle::Quiet, None, None),
+        Focus::Options => (PaneStyle::Focused, Some(app.option_cursor()), None),
+        Focus::Editing(text) => (PaneStyle::Focused, Some(app.option_cursor()), Some(text)),
+    };
+    let lines: Vec<Line> = app
+        .options()
         .iter()
         .enumerate()
-        .map(|(index, spec)| {
-            option_row(
-                app,
-                index,
-                spec.label,
-                focused && index == app.option_cursor,
-            )
+        .map(|(index, option)| {
+            let style = RowStyle::at(index, cursor);
+            let line = match (style, draft) {
+                (RowStyle::Cursor, Some(text)) => {
+                    value_row(option.label(), format!("{text}█"), Tone::Update)
+                }
+                (RowStyle::Cursor | RowStyle::Normal, _) => option_row(option),
+            };
+            line.style(style.style())
         })
         .collect();
-    let visible = common::scrolled(lines, app.option_cursor, common::inner_height(area));
+    let visible = common::scrolled(lines, app.option_cursor(), common::inner_height(area));
     frame.render_widget(
-        Paragraph::new(visible).block(common::pane("Options".into(), focused)),
+        Paragraph::new(visible).block(common::pane("Options".into(), pane_style)),
         area,
     );
 }
 
-fn option_row(app: &App, index: usize, label: &str, highlighted: bool) -> Line<'static> {
-    let row_style = if highlighted {
-        Style::new().bg(SELECTED_BG)
-    } else {
-        Style::new()
+fn option_row(option: &RunOption) -> Line<'static> {
+    let text = match option.value() {
+        OptionValue::Flag { now, .. } => return flag_row(option.label(), *now),
+        OptionValue::Text { now, .. } if now.is_empty() => "(default)".into(),
+        OptionValue::Text { now, .. } => format!("‹ {now} ›"),
+        OptionValue::Choice { now, .. } => format!("‹ {now} ›"),
     };
-    let line = match (app.options.value(index), &app.editing) {
-        (OptionValue::Flag(on), _) => flag_row(*on, label),
-        (OptionValue::Value(_), Some(draft)) if highlighted => {
-            value_row(label, format!("{draft}█"), Tone::Update)
-        }
-        (OptionValue::Value(text), _) => value_row(label, value_text(index, text), Tone::Plain),
-    };
-    line.style(row_style)
+    value_row(option.label(), text, Tone::Plain)
 }
 
-fn flag_row(on: bool, label: &str) -> Line<'static> {
-    let (mark, tone) = if on {
-        ("[x]", Tone::Install)
-    } else {
-        ("[ ]", Tone::Dim)
+fn flag_row(label: &str, switch: Switch) -> Line<'static> {
+    let (mark, tone) = match switch {
+        Switch::On => ("[x]", Tone::Install),
+        Switch::Off => ("[ ]", Tone::Dim),
     };
     Line::from(vec![
         Span::styled(format!("{mark} "), fg(tone)),
@@ -292,13 +287,6 @@ fn value_row(label: &str, value: String, tone: Tone) -> Line<'static> {
     ])
 }
 
-fn value_text(index: usize, text: &str) -> String {
-    match SPECS[index].kind {
-        OptionKind::Value { .. } if text.is_empty() => "(default)".into(),
-        _ => format!("‹ {text} ›"),
-    }
-}
-
 // command and keys
 
 fn draw_command(frame: &mut Frame, area: Rect, app: &App) {
@@ -308,15 +296,18 @@ fn draw_command(frame: &mut Frame, area: Rect, app: &App) {
         Span::styled(command.trim_end().to_string(), fg(Tone::Install)),
     ]);
     frame.render_widget(
-        Paragraph::new(line).block(common::pane("Same run from the command line".into(), false)),
+        Paragraph::new(line).block(common::pane(
+            "Same run from the command line".into(),
+            PaneStyle::Quiet,
+        )),
         area,
     );
 }
 
 fn draw_keys(frame: &mut Frame, area: Rect, app: &App) {
-    let keys: &[(&str, &str)] = match (app.focus, app.editing.is_some()) {
-        (_, true) => &[("type", "value"), ("enter", "save"), ("esc", "cancel")],
-        (Focus::Steps, false) => &[
+    let keys: &[(&str, &str)] = match app.focus() {
+        Focus::Editing(_) => &[("type", "value"), ("enter", "save"), ("esc", "cancel")],
+        Focus::Steps => &[
             ("↑↓", "move"),
             ("space", "toggle"),
             ("a", "all/none"),
@@ -328,7 +319,7 @@ fn draw_keys(frame: &mut Frame, area: Rect, app: &App) {
             ("t", "plain terminal"),
             ("q", "quit"),
         ],
-        (Focus::Options, false) => &[
+        Focus::Options => &[
             ("↑↓", "move"),
             ("space", "change"),
             ("tab", "steps"),
@@ -337,15 +328,14 @@ fn draw_keys(frame: &mut Frame, area: Rect, app: &App) {
             ("q", "quit"),
         ],
     };
-    let verb = if app.options.dry_run() {
-        "dry-run"
-    } else {
-        "run"
+    let verb = match app.options().mode() {
+        RunMode::DryRun => "dry-run",
+        RunMode::Apply => "run",
     };
-    let primary = (app.focus == Focus::Steps).then(|| {
+    let primary = (*app.focus() == Focus::Steps).then(|| {
         (
             "enter",
-            format!("{verb} {} steps", app.plan.selected_ids().len()),
+            format!("{verb} {} steps", app.plan().selected().len()),
         )
     });
     common::keybar(frame, area, app, keys, primary);

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -5,8 +7,11 @@ use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
-use crate::tui::data_structures::tone::{ACCENT, BG, BORDER, DIM, FG};
-use crate::tui::data_structures::{App, OutputLine, RunState, STAGES, Stage, Tone};
+use crate::options::RunMode;
+use crate::tui::app::{App, Screen, Stage};
+use crate::tui::report::OutputLine;
+use crate::tui::session::Session;
+use crate::tui::tone::{ACCENT, BG, BORDER, DIM, FG, SELECTED_BG, Tone};
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
@@ -30,17 +35,49 @@ pub fn paint_background(frame: &mut Frame) {
     frame.render_widget(Block::new().style(Style::new().bg(BG).fg(FG)), frame.area());
 }
 
-/// A rounded pane; the focused one gets the accent border and a bold title.
-pub fn pane(title: String, focused: bool) -> Block<'static> {
-    let (border_color, title_style) = if focused {
-        (ACCENT, bold(Tone::Install))
-    } else {
-        (BORDER, dim())
+/// How much a pane stands out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneStyle {
+    /// The accent border and a bold title: the keys work here, or it needs attention.
+    Focused,
+    Quiet,
+}
+
+/// A rounded pane.
+pub fn pane(title: String, style: PaneStyle) -> Block<'static> {
+    let (border_color, title_style) = match style {
+        PaneStyle::Focused => (ACCENT, bold(Tone::Install)),
+        PaneStyle::Quiet => (BORDER, dim()),
     };
     Block::bordered()
         .border_set(border::ROUNDED)
         .border_style(Style::new().fg(border_color))
         .title(Span::styled(format!(" {title} "), title_style))
+}
+
+/// Whether the cursor is on a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowStyle {
+    Cursor,
+    Normal,
+}
+
+impl RowStyle {
+    /// Without a `cursor`, no row has it.
+    pub fn at(index: usize, cursor: Option<usize>) -> Self {
+        if cursor == Some(index) {
+            Self::Cursor
+        } else {
+            Self::Normal
+        }
+    }
+
+    pub fn style(self) -> Style {
+        match self {
+            Self::Cursor => Style::new().bg(SELECTED_BG),
+            Self::Normal => Style::new(),
+        }
+    }
 }
 
 /// Pads or cuts `text` to exactly `width` columns.
@@ -71,7 +108,7 @@ pub fn output_line(line: &OutputLine) -> Line<'static> {
     let (marker, marker_tone) = line.marker();
     Line::from(vec![
         Span::styled(format!("  {marker}"), fg(marker_tone)),
-        Span::styled(line.text.clone(), fg(line.text_tone())),
+        Span::styled(line.text().to_string(), fg(line.text_tone())),
     ])
 }
 
@@ -103,11 +140,10 @@ pub fn header(frame: &mut Frame, area: Rect, app: &App, context: Vec<Span<'stati
 
 /// Host platform and run mode, the start of every header.
 pub fn platform_context(app: &App) -> Vec<Span<'static>> {
-    let platform = app.plan.platform().unwrap_or("…").to_string();
-    let mode = if app.options.dry_run() {
-        "dry run"
-    } else {
-        "apply"
+    let platform = app.plan().platform().unwrap_or("…").to_string();
+    let mode = match app.options().mode() {
+        RunMode::DryRun => "dry run",
+        RunMode::Apply => "apply",
     };
     vec![
         Span::raw(platform),
@@ -116,32 +152,31 @@ pub fn platform_context(app: &App) -> Vec<Span<'static>> {
 }
 
 fn stepper(current: Stage) -> Line<'static> {
-    let spans = STAGES
-        .iter()
-        .enumerate()
-        .flat_map(|(index, (stage, name))| {
-            let separator = if index == 0 { "" } else { " › " };
-            let style = if *stage == current {
-                Style::new().fg(BG).bg(ACCENT).add_modifier(Modifier::BOLD)
-            } else {
-                dim()
-            };
-            [
-                Span::styled(separator, dim()),
-                Span::styled(format!(" {name} "), style),
-            ]
-        });
+    let spans = Stage::ALL.iter().enumerate().flat_map(|(index, stage)| {
+        let separator = if index == 0 { "" } else { " › " };
+        let style = if *stage == current {
+            Style::new().fg(BG).bg(ACCENT).add_modifier(Modifier::BOLD)
+        } else {
+            dim()
+        };
+        [
+            Span::styled(separator, dim()),
+            Span::styled(format!(" {} ", stage.name()), style),
+        ]
+    });
     Line::from(spans.collect::<Vec<_>>())
 }
 
 /// One sentence telling the user what happens now and what to do next.
 fn guide(app: &App) -> String {
-    let welcome = if app.resumed {
-        "Welcome back after the restart. "
-    } else {
-        ""
+    let welcome = match app.session() {
+        Session::Resumed => "Welcome back after the restart. ",
+        Session::New => "",
     };
-    let failures = app.run.as_ref().map_or(0, RunState::failures);
+    let failures = match app.screen() {
+        Screen::Summary(summary) => summary.run().count(&[Tone::Fail]),
+        Screen::Plan | Screen::Detail { .. } | Screen::Run(_) => 0,
+    };
     match app.stage() {
         Stage::Check => format!("{welcome}Checking what is installed with a dry run; nothing changes yet."),
         Stage::Choose => format!("{welcome}Untick what you don't want, then press Enter to install."),
@@ -165,8 +200,8 @@ pub fn keybar(
         .flat_map(|(key, label)| [key_chip(key), Span::styled(format!(" {label}  "), dim())])
         .collect();
     frame.render_widget(Paragraph::new(Line::from(legend)), area);
-    let right = match (&app.message, primary) {
-        (Some(message), _) => Line::from(Span::styled(message.clone(), fg(Tone::Update))),
+    let right = match (app.message(), primary) {
+        (Some(message), _) => Line::from(Span::styled(message.to_string(), fg(Tone::Update))),
         (None, Some((key, label))) => Line::from(vec![
             key_chip(key),
             Span::styled(format!(" {label}"), bold(Tone::Install)),
@@ -178,4 +213,10 @@ pub fn keybar(
 
 fn key_chip(key: &str) -> Span<'static> {
     Span::styled(format!(" {key} "), Style::new().fg(BG).bg(ACCENT))
+}
+
+/// Minutes and seconds.
+pub fn format_elapsed(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }

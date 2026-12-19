@@ -4,19 +4,17 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Padding, Paragraph, Wrap};
 
-use crate::output::LineKind;
-use crate::tui::data_structures::tone::{ACCENT, BG, FAILED_BG, SELECTED_BG};
-use crate::tui::data_structures::{App, RunState, SummaryRow, Tone};
-use crate::tui::views::common::{self, bold, dim, fg};
-use crate::tui::views::{detail, run};
+use crate::tui::app::{App, RestartQuestion, Summary};
+use crate::tui::run::{FinishedRun, SummaryRow};
+use crate::tui::tone::{ACCENT, BG, FAILED_BG, Tone};
+use crate::tui::views::common::{self, PaneStyle, RowStyle, bold, dim, fg};
+use crate::tui::views::detail;
 
 const BOTTOM_HEIGHT: u16 = 9;
 const NOTES_WIDTH: u16 = 56;
 
-pub fn draw(frame: &mut Frame, app: &App) {
-    let Some(state) = &app.run else {
-        return;
-    };
+pub fn draw(frame: &mut Frame, app: &App, summary: &Summary) {
+    let run = summary.run();
     let [header, counters, results, bottom, keys] = Layout::vertical([
         Constraint::Length(common::HEADER_HEIGHT),
         Constraint::Length(1),
@@ -31,15 +29,16 @@ pub fn draw(frame: &mut Frame, app: &App) {
             .spacing(1)
             .areas(bottom);
 
-    common::header(frame, header, app, header_context(app, state));
-    draw_counters(frame, counters, app, state);
-    let rows = app.summary_rows();
-    draw_results(frame, results, app, state, &rows);
-    draw_selected(frame, selected, rows.get(app.summary_cursor));
-    draw_notes(frame, notes, state);
-    draw_keys(frame, keys, app, state);
-    if app.restart_prompt {
-        draw_restart_prompt(frame);
+    common::header(frame, header, app, header_context(app, run));
+    draw_counters(frame, counters, summary);
+    let rows = summary.rows();
+    draw_results(frame, results, summary, &rows);
+    draw_selected(frame, selected, rows.get(summary.cursor()));
+    draw_notes(frame, notes, run);
+    draw_keys(frame, keys, app, summary);
+    match summary.restart() {
+        RestartQuestion::Open => draw_restart_prompt(frame),
+        RestartQuestion::Settled => {}
     }
 }
 
@@ -68,15 +67,16 @@ fn draw_restart_prompt(frame: &mut Frame) {
         ]),
     ];
     frame.render_widget(Clear, area);
-    let block = common::pane("Restart needed".into(), true).style(Style::new().bg(BG));
+    let block =
+        common::pane("Restart needed".into(), PaneStyle::Focused).style(Style::new().bg(BG));
     frame.render_widget(
         Paragraph::new(lines).block(block.padding(Padding::horizontal(1))),
         area,
     );
 }
 
-fn header_context(app: &App, state: &RunState) -> Vec<Span<'static>> {
-    let code_tone = if app.exit_code == 0 {
+fn header_context(app: &App, run: &FinishedRun) -> Vec<Span<'static>> {
+    let code_tone = if app.exit_code() == 0 {
         Tone::Ok
     } else {
         Tone::Fail
@@ -87,44 +87,43 @@ fn header_context(app: &App, state: &RunState) -> Vec<Span<'static>> {
             Span::styled(
                 format!(
                     "  ·  finished in {}  ·  exit code ",
-                    run::format_elapsed(state)
+                    common::format_elapsed(run.elapsed())
                 ),
                 dim(),
             ),
-            Span::styled(app.exit_code.to_string(), bold(code_tone)),
+            Span::styled(app.exit_code().to_string(), bold(code_tone)),
         ])
         .collect()
 }
 
-fn draw_counters(frame: &mut Frame, area: Rect, app: &App, state: &RunState) {
-    let records = state.tones();
-    let count = |tones: &[Tone]| records.iter().filter(|tone| tones.contains(tone)).count();
-    let filter = format!("   filter: {}", app.filter.label());
+fn draw_counters(frame: &mut Frame, area: Rect, summary: &Summary) {
+    let run = summary.run();
+    let filter = format!("   filter: {}", summary.filter().label());
     let spans = vec![
         Span::styled(
             format!(
                 "{} changed   ",
-                count(&[Tone::Changed, Tone::Update, Tone::Install])
+                run.count(&[Tone::Changed, Tone::Update, Tone::Install])
             ),
             bold(Tone::Ok),
         ),
         Span::styled(
-            format!("{} failed   ", count(&[Tone::Fail])),
+            format!("{} failed   ", run.count(&[Tone::Fail])),
             bold(Tone::Fail),
         ),
-        Span::raw(format!("{} up to date   ", count(&[Tone::Ok]))),
-        Span::styled(format!("{} skipped", count(&[Tone::Dim])), dim()),
+        Span::raw(format!("{} up to date   ", run.count(&[Tone::Ok]))),
+        Span::styled(format!("{} skipped", run.count(&[Tone::Dim])), dim()),
         Span::styled(filter, fg(Tone::Install)),
     ];
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn draw_results(frame: &mut Frame, area: Rect, app: &App, state: &RunState, rows: &[SummaryRow]) {
+fn draw_results(frame: &mut Frame, area: Rect, summary: &Summary, rows: &[SummaryRow]) {
     let rows = rows
         .iter()
         .enumerate()
-        .map(|(index, row)| result_line(row, index == app.summary_cursor));
-    let error = state.error().map(|err| {
+        .map(|(index, row)| result_line(row, RowStyle::at(index, Some(summary.cursor()))));
+    let error = summary.run().error().map(|err| {
         Line::from(Span::styled(
             format!("devsetup could not run: {err}"),
             fg(Tone::Fail),
@@ -134,37 +133,39 @@ fn draw_results(frame: &mut Frame, area: Rect, app: &App, state: &RunState, rows
         .chain(error)
         .chain(rows)
         .collect();
-    let visible = common::scrolled(lines, app.summary_cursor + 1, common::inner_height(area));
+    let visible = common::scrolled(lines, summary.cursor() + 1, common::inner_height(area));
     frame.render_widget(
-        Paragraph::new(visible).block(common::pane("Results".into(), true)),
+        Paragraph::new(visible).block(common::pane("Results".into(), PaneStyle::Focused)),
         area,
     );
 }
 
-fn result_line(row: &SummaryRow, highlighted: bool) -> Line<'static> {
-    let background = match (highlighted, row.record.tone()) {
-        (true, _) => SELECTED_BG,
-        (false, Tone::Fail) => FAILED_BG,
-        (false, _) => return detail::record_row(row.record),
+fn result_line(row: &SummaryRow, style: RowStyle) -> Line<'static> {
+    let style = match style {
+        RowStyle::Normal if row.record().failed() => Style::new().bg(FAILED_BG),
+        RowStyle::Normal | RowStyle::Cursor => style.style(),
     };
-    detail::record_row(row.record).style(Style::new().bg(background))
+    detail::record_row(row.record()).style(style)
 }
 
 fn draw_selected(frame: &mut Frame, area: Rect, row: Option<&SummaryRow>) {
     let Some(row) = row else {
         frame.render_widget(
-            Paragraph::new("").block(common::pane("Details".into(), false)),
+            Paragraph::new("").block(common::pane("Details".into(), PaneStyle::Quiet)),
             area,
         );
         return;
     };
-    let record = row.record;
+    let record = row.record();
     let mut lines = vec![
         Line::from(vec![
             Span::styled(format!("{} ", record.status().label()), bold(record.tone())),
             Span::raw(record.shown_version().to_string()),
         ]),
-        Line::from(Span::styled(format!("step: {}", row.report.label), dim())),
+        Line::from(Span::styled(
+            format!("step: {}", row.report().label()),
+            dim(),
+        )),
     ];
     lines.extend(
         record
@@ -172,22 +173,13 @@ fn draw_selected(frame: &mut Frame, area: Rect, row: Option<&SummaryRow>) {
             .lines()
             .map(|text| Line::raw(text.to_string())),
     );
-    lines.extend(
-        row.report
-            .lines
-            .iter()
-            .filter(|line| line.kind == LineKind::Fail)
-            .map(common::output_line),
-    );
-    let tone = if record.tone() == Tone::Fail {
-        "failed"
+    lines.extend(row.report().failures().map(common::output_line));
+    let (kind, style) = if record.failed() {
+        ("failed", PaneStyle::Focused)
     } else {
-        "result"
+        ("result", PaneStyle::Quiet)
     };
-    let block = common::pane(
-        format!("{} · {tone}", record.tool()),
-        record.tone() == Tone::Fail,
-    );
+    let block = common::pane(format!("{} · {kind}", record.tool()), style);
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
@@ -196,15 +188,15 @@ fn draw_selected(frame: &mut Frame, area: Rect, row: Option<&SummaryRow>) {
     );
 }
 
-fn draw_notes(frame: &mut Frame, area: Rect, state: &RunState) {
-    let notes = state.notes();
+fn draw_notes(frame: &mut Frame, area: Rect, run: &FinishedRun) {
+    let notes = run.notes();
     let hints = notes
         .into_iter()
         .map(|note| Line::from(vec![Span::styled("! ", fg(Tone::Update)), Span::raw(note)]));
-    let logs = state
+    let logs = run
         .log()
         .into_iter()
-        .map(|log| Line::from(Span::styled(format!("log: {log}"), dim())));
+        .map(|log| Line::from(Span::styled(format!("log: {}", log.display()), dim())));
     let mut lines: Vec<Line> = hints.chain(logs).collect();
     if lines.is_empty() {
         lines.push(Line::from(Span::styled("nothing to follow up", dim())));
@@ -212,13 +204,13 @@ fn draw_notes(frame: &mut Frame, area: Rect, state: &RunState) {
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
-            .block(common::pane("Before you go".into(), false)),
+            .block(common::pane("Before you go".into(), PaneStyle::Quiet)),
         area,
     );
 }
 
-fn draw_keys(frame: &mut Frame, area: Rect, app: &App, state: &RunState) {
-    if app.restart_prompt {
+fn draw_keys(frame: &mut Frame, area: Rect, app: &App, summary: &Summary) {
+    if summary.restart() == RestartQuestion::Open {
         return common::keybar(
             frame,
             area,
@@ -228,10 +220,10 @@ fn draw_keys(frame: &mut Frame, area: Rect, app: &App, state: &RunState) {
         );
     }
     let mut keys = vec![("↑↓", "select"), ("f", "filter"), ("b", "back to plan")];
-    if !state.failed_ids().is_empty() {
+    if !summary.run().failed_steps().is_empty() {
         keys.insert(0, ("r", "rerun failed"));
     }
-    if app.can_open_shell() {
+    if summary.offers_shell() {
         keys.push(("z", "quit into fresh shell"));
     }
     common::keybar(
@@ -239,6 +231,6 @@ fn draw_keys(frame: &mut Frame, area: Rect, app: &App, state: &RunState) {
         area,
         app,
         &keys,
-        Some(("q", format!("quit (exit {})", app.exit_code))),
+        Some(("q", format!("quit (exit {})", app.exit_code()))),
     );
 }

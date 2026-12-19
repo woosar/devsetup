@@ -17,46 +17,47 @@ use crate::output::{Event, LineKind, Record, Status};
 use crate::runner::{Listing, Outcome};
 use crate::step::Step;
 use crate::system::Environment;
-use crate::tui::data_structures::tone::{ACCENT, FAILED_BG, SELECTED_BG};
-use crate::tui::data_structures::{App, AppEvent, CheckId, Effect};
+use crate::tui::app::{App, AppEvent, CheckId, Effect};
+use crate::tui::session::Session;
+use crate::tui::tone::{ACCENT, FAILED_BG, SELECTED_BG};
 use crate::tui::views;
 
 const WIDTH: u16 = 160;
 const HEIGHT: u16 = 40;
 
 /// The app as a person uses it: keys go in, events arrive, screens come out.
-struct Session {
+struct Driver {
     app: App,
     /// The latest check that was asked for.
     check: CheckId,
 }
 
-impl Session {
+impl Driver {
     fn new() -> Self {
-        let mut app = App::new(false, None);
+        let mut app = App::new(Session::New, None);
         let Effect::Check(listing) = app.list_steps() else {
             panic!("steps are listed by a check")
         };
         Self {
             app,
-            check: listing.id,
+            check: listing.id(),
         }
     }
 
     fn listed() -> Self {
-        let mut session = Self::new();
-        session.list();
-        session
+        let mut driver = Self::new();
+        driver.list();
+        driver
     }
 
     fn checked() -> Self {
-        let mut session = Self::listed();
-        session.check();
+        let mut driver = Self::listed();
+        driver.check();
         check_events()
             .into_iter()
-            .for_each(|event| session.check_event(event));
-        session.check_done(Ok(Outcome::new(0, None)));
-        session
+            .for_each(|event| driver.check_event(event));
+        driver.check_done(Ok(Outcome::new(0, None)));
+        driver
     }
 
     fn list(&mut self) {
@@ -69,7 +70,7 @@ impl Session {
     /// Starts a check, which lists the steps again first.
     fn check(&mut self) {
         if let Some(Effect::Check(request)) = self.press(KeyCode::Char('r')) {
-            self.check = request.id;
+            self.check = request.id();
         }
         self.list();
     }
@@ -218,101 +219,101 @@ fn check_events() -> Vec<Event> {
 }
 
 /// A dry run, because what the summary offers after a real one differs between systems.
-fn dry_run() -> Session {
-    let mut session = Session::listed();
-    session.press(KeyCode::Char('d'));
-    session.run();
-    session
+fn dry_run() -> Driver {
+    let mut driver = Driver::listed();
+    driver.press(KeyCode::Char('d'));
+    driver.run();
+    driver
 }
 
-fn finished_dry_run() -> Session {
-    let mut session = dry_run();
+fn finished_dry_run() -> Driver {
+    let mut driver = dry_run();
     check_events()
         .into_iter()
-        .for_each(|event| session.run_event(event));
-    session.run_event(line(LineKind::Fail, "nodejs.org could not be reached"));
-    session.run_event(record("pnpm", Status::Failed, "12.1.0", "prepare exit 1"));
-    session.run_done(Ok(Outcome::new(1, Some("logs/devsetup.log".into()))));
-    session
+        .for_each(|event| driver.run_event(event));
+    driver.run_event(line(LineKind::Fail, "nodejs.org could not be reached"));
+    driver.run_event(record("pnpm", Status::Failed, "12.1.0", "prepare exit 1"));
+    driver.run_done(Ok(Outcome::new(1, Some("logs/devsetup.log".into()))));
+    driver
 }
 
 #[test]
 fn plan_without_steps() {
-    Session::new().assert_screen("plan_without_steps");
+    Driver::new().assert_screen("plan_without_steps");
 }
 
 #[test]
 fn plan_listed() {
-    Session::listed().assert_screen("plan_listed");
+    Driver::listed().assert_screen("plan_listed");
 }
 
 #[test]
 fn plan_checking() {
-    let mut session = Session::listed();
-    session.check();
+    let mut driver = Driver::listed();
+    driver.check();
     check_events()
         .into_iter()
         .take(4)
-        .for_each(|event| session.check_event(event));
-    session.assert_screen("plan_checking");
+        .for_each(|event| driver.check_event(event));
+    driver.assert_screen("plan_checking");
 }
 
 #[test]
 fn plan_checked() {
-    let mut session = Session::checked();
-    session.press_times(KeyCode::Down, 2);
-    session.assert_screen("plan_checked");
+    let mut driver = Driver::checked();
+    driver.press_times(KeyCode::Down, 2);
+    driver.assert_screen("plan_checked");
 }
 
 #[test]
 fn plan_with_deselected_and_prerelease_steps() {
-    let mut session = Session::checked();
-    session.press(KeyCode::Down);
-    session.press(KeyCode::Char(' '));
-    session.press(KeyCode::Down);
-    session.press(KeyCode::Char('p'));
-    session.assert_screen("plan_changed_steps");
+    let mut driver = Driver::checked();
+    driver.press(KeyCode::Down);
+    driver.press(KeyCode::Char(' '));
+    driver.press(KeyCode::Down);
+    driver.press(KeyCode::Char('p'));
+    driver.assert_screen("plan_changed_steps");
 }
 
 #[test]
 fn plan_with_a_failed_check() {
-    let mut session = Session::listed();
-    session.check();
-    session.check_done(Err("winget was not found on PATH.\nInstall it".into()));
-    session.assert_screen("plan_check_failed");
+    let mut driver = Driver::listed();
+    driver.check();
+    driver.check_done(Err("winget was not found on PATH.\nInstall it".into()));
+    driver.assert_screen("plan_check_failed");
 }
 
 #[test]
 fn plan_with_changed_options() {
-    let mut session = Session::checked();
-    session.press(KeyCode::Tab);
-    session.press_times(KeyCode::Down, 5);
-    session.press(KeyCode::Char(' '));
-    session.assert_screen("plan_changed_options");
+    let mut driver = Driver::checked();
+    driver.press(KeyCode::Tab);
+    driver.press_times(KeyCode::Down, 5);
+    driver.press(KeyCode::Char(' '));
+    driver.assert_screen("plan_changed_options");
 }
 
 #[test]
 fn plan_while_editing() {
-    let mut session = Session::checked();
-    session.edit_node_version();
-    session.press_times(KeyCode::Backspace, 6);
-    session.type_text("lt");
-    session.assert_screen("plan_editing");
+    let mut driver = Driver::checked();
+    driver.edit_node_version();
+    driver.press_times(KeyCode::Backspace, 6);
+    driver.type_text("lt");
+    driver.assert_screen("plan_editing");
 }
 
 #[test]
 fn plan_with_a_message() {
-    let mut session = Session::checked();
-    session.press(KeyCode::Char('p'));
-    session.assert_screen("plan_message");
+    let mut driver = Driver::checked();
+    driver.press(KeyCode::Char('p'));
+    driver.assert_screen("plan_message");
 }
 
 #[test]
 fn detail() {
-    let mut session = Session::checked();
-    session.press_times(KeyCode::Down, 2);
-    session.press(KeyCode::Right);
-    session.assert_screen("detail");
+    let mut driver = Driver::checked();
+    driver.press_times(KeyCode::Down, 2);
+    driver.press(KeyCode::Right);
+    driver.assert_screen("detail");
 }
 
 #[test]
@@ -322,62 +323,62 @@ fn run_before_the_first_step() {
 
 #[test]
 fn run_following_a_step() {
-    let mut session = dry_run();
+    let mut driver = dry_run();
     check_events()
         .into_iter()
         .take(6)
-        .for_each(|event| session.run_event(event));
-    session.assert_screen("run_following");
+        .for_each(|event| driver.run_event(event));
+    driver.assert_screen("run_following");
 }
 
 #[test]
 fn run_with_the_whole_log_scrolled() {
-    let mut session = dry_run();
+    let mut driver = dry_run();
     check_events()
         .into_iter()
         .take(6)
-        .for_each(|event| session.run_event(event));
-    session.press(KeyCode::Tab);
-    session.press(KeyCode::Up);
-    session.assert_screen("run_whole_log");
+        .for_each(|event| driver.run_event(event));
+    driver.press(KeyCode::Tab);
+    driver.press(KeyCode::Up);
+    driver.assert_screen("run_whole_log");
 }
 
 #[test]
 fn summary() {
-    let mut session = finished_dry_run();
-    session.press_times(KeyCode::Down, 5);
-    session.assert_screen("summary");
+    let mut driver = finished_dry_run();
+    driver.press_times(KeyCode::Down, 5);
+    driver.assert_screen("summary");
 }
 
 #[test]
 fn summary_of_changes() {
-    let mut session = finished_dry_run();
-    session.press(KeyCode::Char('f'));
-    session.assert_screen("summary_changed");
+    let mut driver = finished_dry_run();
+    driver.press(KeyCode::Char('f'));
+    driver.assert_screen("summary_changed");
 }
 
 #[test]
 fn summary_of_failures() {
-    let mut session = finished_dry_run();
-    session.press_times(KeyCode::Char('f'), 2);
-    session.assert_screen("summary_failed");
+    let mut driver = finished_dry_run();
+    driver.press_times(KeyCode::Char('f'), 2);
+    driver.assert_screen("summary_failed");
 }
 
 #[test]
 fn summary_of_a_run_that_did_not_start() {
-    let mut session = dry_run();
-    session.run_done(Err("winget was not found on PATH.".into()));
-    session.assert_screen("summary_not_started");
+    let mut driver = dry_run();
+    driver.run_done(Err("winget was not found on PATH.".into()));
+    driver.assert_screen("summary_not_started");
 }
 
 /// Only Windows restarts for WSL.
 #[cfg(windows)]
 #[test]
 fn summary_with_the_restart_question() {
-    let mut session = Session::listed();
-    session.run();
-    session.run_event(step(Step::Wsl, "WSL"));
-    session.run_event(record("WSL", Status::Installed, "", "reboot required"));
-    session.run_done(Ok(Outcome::new(0, None)));
-    session.assert_screen("summary_restart");
+    let mut driver = Driver::listed();
+    driver.run();
+    driver.run_event(step(Step::Wsl, "WSL"));
+    driver.run_event(record("WSL", Status::Installed, "", "reboot required"));
+    driver.run_done(Ok(Outcome::new(0, None)));
+    driver.assert_screen("summary_restart");
 }

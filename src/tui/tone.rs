@@ -25,6 +25,7 @@ pub enum Tone {
 }
 
 impl Tone {
+    #[must_use]
     pub fn color(self) -> Color {
         match self {
             Tone::Plain => FG,
@@ -37,6 +38,7 @@ impl Tone {
     }
 
     /// The more alarming of two tones, for a step that holds several results.
+    #[must_use]
     pub fn worst(self, other: Tone) -> Tone {
         if other.rank() > self.rank() {
             other
@@ -45,6 +47,7 @@ impl Tone {
         }
     }
 
+    #[must_use]
     fn rank(self) -> u8 {
         match self {
             Tone::Dim => 0,

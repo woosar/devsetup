@@ -7,14 +7,14 @@ use crate::options::CliArgs;
 use crate::output::{Event, OutputTarget};
 use crate::runner::{self, CancelToken, Outcome};
 use crate::system::Environment;
-use crate::tui::data_structures::{AppEvent, CheckRequest, CheckScope};
+use crate::tui::app::{AppEvent, CheckRequest, CheckScope};
 
 /// Lists the steps on a worker thread and, if the request asks for it, dry-runs them all,
 /// reporting both to the screen.
 pub fn start_check(request: CheckRequest, env: Environment, tx: Sender<AppEvent>) {
     thread::spawn(move || {
-        let CheckRequest { id, args, scope } = request;
-        let listing = cli_args(args.clone())
+        let id = request.id();
+        let listing = cli_args(request.args().to_vec())
             .and_then(|args| runner::listing(args, &env))
             .map_err(|err| format!("{err:#}"));
         let listed = listing.is_ok();
@@ -22,10 +22,10 @@ pub fn start_check(request: CheckRequest, env: Environment, tx: Sender<AppEvent>
             id,
             result: listing,
         });
-        if !listed || scope == CheckScope::ListOnly {
+        if !listed || request.scope() == CheckScope::ListOnly {
             return;
         }
-        let dry_run = [args, vec!["--dry-run".into(), "--no-log".into()]].concat();
+        let dry_run = [request.args(), &["--dry-run".into(), "--no-log".into()]].concat();
         let result = forward_events(
             &tx,
             |event| AppEvent::Check { id, event },

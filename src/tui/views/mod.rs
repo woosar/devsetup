@@ -1,3 +1,5 @@
+//! Draws the state. Nothing in here changes it.
+
 mod common;
 mod detail;
 mod plan;
@@ -6,14 +8,14 @@ mod summary;
 
 use ratatui::Frame;
 
-use crate::tui::data_structures::{App, Screen};
+use crate::tui::app::{App, Screen};
 
 pub fn draw(frame: &mut Frame, app: &App) {
     common::paint_background(frame);
-    match app.screen {
+    match app.screen() {
         Screen::Plan => plan::draw(frame, app),
-        Screen::Detail => detail::draw(frame, app),
-        Screen::Run => run::draw(frame, app),
-        Screen::Summary => summary::draw(frame, app),
+        Screen::Detail { first_line } => detail::draw(frame, app, *first_line),
+        Screen::Run(run) => run::draw(frame, app, run),
+        Screen::Summary(summary) => summary::draw(frame, app, summary),
     }
 }

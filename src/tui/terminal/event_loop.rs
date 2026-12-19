@@ -8,19 +8,20 @@ use ratatui::crossterm::event::{self, Event as TerminalEvent, KeyEvent, KeyEvent
 
 use crate::options::saved_theme;
 use crate::system::Environment;
-use crate::tui::data_structures::{App, AppEvent, Effect, TuiArgs};
+use crate::tui::app::{App, AppEvent, Effect};
+use crate::tui::session::Session;
 use crate::tui::terminal::{handover, worker};
 use crate::tui::views;
 
 const TICK: Duration = Duration::from_millis(100);
 
-pub fn run(args: &TuiArgs, env: Environment) -> Result<i32> {
-    let app = App::new(args.resume, saved_theme(&env));
+pub fn run(session: Session, env: Environment) -> Result<i32> {
+    let app = App::new(session, saved_theme(&env));
     let mut event_loop = EventLoop::new(app, env);
     let result = event_loop.run();
     ratatui::restore();
     result?;
-    Ok(event_loop.app.exit_code)
+    Ok(event_loop.app.exit_code())
 }
 
 /// The terminal with the state it shows, and the channel on which the worker threads report.
@@ -53,7 +54,7 @@ impl EventLoop {
             while let Ok(event) = self.received.try_recv() {
                 self.app.apply(event);
             }
-            self.app.tick = self.app.tick.wrapping_add(1);
+            self.app.advance_tick();
             if let Some(effect) = effect {
                 next = self.carry_out(effect);
             }

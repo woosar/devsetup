@@ -1,4 +1,4 @@
- devsetup  Test OS, x86_64  ·  apply  ·  check up to date                                                      Check  › [Choose] ›  Install  ›  Restart  ›  Done
+ devsetup  Test OS, x86_64  ·  apply  ·  check failed — r checks again                                         Check  › [Choose] ›  Install  ›  Restart  ›  Done
  → Untick what you don't want, then press Enter to install.
 
  ╔ Steps · 5 of 6 selected ────────────────────────────────────────────────────────────────────────╮ ╭ Details · system ────────────────────────────────────────╮

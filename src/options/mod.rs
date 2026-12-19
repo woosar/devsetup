@@ -5,7 +5,7 @@ mod steps;
 mod versions;
 
 pub use cli_args::CliArgs;
-pub use modes::{Action, LogTarget, OptionalPart};
+pub use modes::{Action, LogTarget, OptionalPart, RunMode};
 pub use palette::{SLUGS as THEME_SLUGS, saved as saved_theme};
 pub use steps::Track;
 pub use versions::{DotNetChannel, NodeRequest};

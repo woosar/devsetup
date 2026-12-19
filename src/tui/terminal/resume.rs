@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use crate::output::{Output, OutputTarget};
 use crate::programs::Programs;
 use crate::system::{Environment, Platform};
-use crate::tui::data_structures::TuiArgs;
+use crate::tui::session::Session;
 
 const RUN_ONCE_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce";
 const RUN_ONCE_VALUE: &str = "devsetup";
@@ -37,7 +37,7 @@ fn resume_command(env: &Environment) -> Result<String> {
     let line = format!(
         "{} {}",
         quoted(&exe.display().to_string()),
-        TuiArgs::resume_flag()
+        Session::resume_flag()
     );
     Ok(windows_terminal(env).map_or(line.clone(), |terminal| {
         format!("{} {line}", quoted(&terminal))
