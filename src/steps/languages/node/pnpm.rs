@@ -8,6 +8,7 @@ use crate::system::{self, Version};
 
 /// A pnpm from pnpm's own installer lives in PNPM_HOME (`AppData\Local\pnpm`,
 /// `~/.local/share/pnpm`), directly or, since pnpm 12, in its `bin` subfolder.
+#[must_use]
 pub fn is_standalone_pnpm(path: &Path) -> bool {
     path.ancestors()
         .skip(1)

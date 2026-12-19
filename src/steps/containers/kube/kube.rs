@@ -3,8 +3,8 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::output::Status;
 use crate::steps::containers::kube::completions::completions;
+use crate::steps::containers::kube::kube_tool::KubeTool;
 use crate::steps::containers::kube::kubeconfig::kubeconfig;
-use crate::steps::containers::kube::tools::{fzf, helm, kubectl, kubectx};
 
 pub fn label(_ctx: &Context) -> String {
     "kubectl + kubectx/kubens + fzf + helm, split kubeconfig".into()
@@ -16,15 +16,10 @@ pub fn label(_ctx: &Context) -> String {
 /// The shell wiring (`kubeconfig_rebuild`, aliases) is written by the shell-config step.
 pub fn run(ctx: &mut Context) -> Result<()> {
     // Each binary is independent: one failing download must not stop the others.
-    let installs: [(&str, Installer); 4] = [
-        ("kubectl", kubectl),
-        ("kubectx", kubectx),
-        ("fzf", fzf),
-        ("helm", helm),
-    ];
-    for (tool, install) in installs {
+    for kube_tool in KubeTool::ALL {
+        let tool = kube_tool.name();
         ctx.out.phase(tool);
-        if let Err(err) = install(ctx) {
+        if let Err(err) = kube_tool.install(ctx) {
             ctx.out.fail(&format!("{err:#}"));
             ctx.out
                 .record(tool, Status::Failed, "", &format!("{err:#}"));
@@ -45,5 +40,3 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     }
     Ok(())
 }
-
-type Installer = fn(&mut Context) -> Result<()>;

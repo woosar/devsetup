@@ -50,6 +50,7 @@ enum TargetState {
 }
 
 impl TargetState {
+    #[must_use]
     fn new(installed: &[Version], active: Option<&Version>, target: &NodeTarget) -> Self {
         if !installed.iter().any(|version| target.is(version)) {
             Self::NotInstalled

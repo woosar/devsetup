@@ -28,6 +28,7 @@ enum SdkOwner {
 }
 
 impl SdkState {
+    #[must_use]
     fn new(current: &Version, latest: Option<Version>, owner: SdkOwner) -> Self {
         match latest {
             None => Self::Unknown,

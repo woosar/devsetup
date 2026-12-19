@@ -29,6 +29,7 @@ pub fn channel_sdks(programs: &Programs, channel: &Channel) -> Vec<(Version, Pat
         .collect()
 }
 
+#[must_use]
 pub fn newest(sdks: &[(Version, PathBuf)]) -> Option<(Version, PathBuf)> {
     sdks.iter()
         .max_by(|(left, _), (right, _)| left.cmp(right))

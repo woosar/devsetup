@@ -98,10 +98,17 @@ fn protoc_version(programs: &Programs) -> Option<Version> {
     programs.tool_version("protoc", &["--version"])
 }
 
-/// Reports whether `version` meets the minimum; `None` when it cannot be parsed. Before an
-/// install a too-old protoc is only a warning (the step is about to fix it); after the
-/// install it is a failure.
-fn check_minimum(ctx: &Context, version: Option<&Version>, after_install: bool) -> Option<bool> {
+/// When the minimum version is checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    /// A protoc that is too old is only a warning, because the step is about to fix it.
+    BeforeInstall,
+    /// A protoc that is still too old is a failure.
+    AfterInstall,
+}
+
+/// Reports whether `version` meets the minimum; `None` when it cannot be parsed.
+fn check_minimum(ctx: &Context, version: Option<&Version>, moment: Moment) -> Option<bool> {
     let minimum = &ctx.args.min_protoc;
     let (Some(version), Ok(wanted)) = (version, minimum.parse::<Version>()) else {
         ctx.out.warn(&format!(
@@ -122,10 +129,9 @@ fn check_minimum(ctx: &Context, version: Option<&Version>, after_install: bool) 
         Some(true)
     } else {
         let message = format!("protoc {version} is BELOW the required minimum of {minimum}.");
-        if after_install {
-            ctx.out.fail(&message)
-        } else {
-            ctx.out.warn(&message)
+        match moment {
+            Moment::BeforeInstall => ctx.out.warn(&message),
+            Moment::AfterInstall => ctx.out.fail(&message),
         }
         Some(false)
     }
@@ -149,7 +155,7 @@ fn finish(ctx: &mut Context, before: Option<&str>) {
         );
         return;
     };
-    if check_minimum(ctx, Some(&new), true) == Some(false) {
+    if check_minimum(ctx, Some(&new), Moment::AfterInstall) == Some(false) {
         // Almost always an older copy that still comes first on PATH.
         let location = ctx
             .programs
@@ -211,7 +217,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
         .map_or_else(|| "unknown".into(), Version::to_string);
     ctx.out
         .ok(&format!("protoc {current} found at {}", location.display()));
-    let meets = check_minimum(ctx, installed.as_ref(), false);
+    let meets = check_minimum(ctx, installed.as_ref(), Moment::BeforeInstall);
     let managed = ctx.packages.is_installed(&ctx.programs, WINGET_ID);
     if !managed {
         // A winget install would not replace a hand-placed protoc; PATH order picks the winner.
@@ -287,7 +293,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
     }
     let meets = current
         .as_ref()
-        .and_then(|version| check_minimum(ctx, Some(version), false));
+        .and_then(|version| check_minimum(ctx, Some(version), Moment::BeforeInstall));
 
     if let (Some(location), Some(version)) = (&found, &current) {
         if ctx.args.skip_updates && meets != Some(false) {

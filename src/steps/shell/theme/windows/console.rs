@@ -81,6 +81,7 @@ fn color_table(programs: &Programs, key: &str) -> [u32; 16] {
 }
 
 /// `    ColorTable03    REG_DWORD    0x7f7f00` as (3, 0x7f7f00).
+#[must_use]
 fn parse_color_value(line: &str) -> Option<(usize, u32)> {
     let mut words = line.split_whitespace();
     let index = words

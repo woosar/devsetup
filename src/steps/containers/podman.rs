@@ -90,6 +90,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 
 /// Whether the installed version is known to be older than what winget offers. If one of them
 /// can't be read, it isn't.
+#[must_use]
 fn is_older(installed: Option<&Version>, offered: &str) -> bool {
     installed
         .zip(offered.parse::<Version>().ok())

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::programs::{CommandOutput, Programs};
 
 /// How to run node-side commands for the active manager.
+#[derive(Debug, Clone)]
 pub enum Runner {
     Direct,
     Mise,

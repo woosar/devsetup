@@ -271,27 +271,33 @@ fn vswhere(programs: &Programs, filter: &[&str]) -> Vec<VsInstance> {
 }
 
 /// One entry of vswhere's JSON output.
+#[derive(Debug)]
 struct VsInstance(Value);
 
 impl VsInstance {
+    #[must_use]
     fn field(&self, key: &str) -> String {
         self.0[key].as_str().unwrap_or_default().to_string()
     }
 
+    #[must_use]
     fn display_name(&self) -> String {
         Some(self.field("displayName"))
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "Visual Studio".into())
     }
 
+    #[must_use]
     fn version(&self) -> String {
         self.field("installationVersion")
     }
 
+    #[must_use]
     fn path(&self) -> String {
         self.field("installationPath")
     }
 
+    #[must_use]
     fn product(&self) -> String {
         self.field("productId")
     }

@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
@@ -107,7 +107,7 @@ fn theme_files(ctx: &mut Context, palette: &Palette, files: Vec<PathBuf>) -> Res
     Ok(())
 }
 
-fn wt_settings_files(base: &std::path::Path) -> Vec<PathBuf> {
+fn wt_settings_files(base: &Path) -> Vec<PathBuf> {
     let packaged = WT_PACKAGES
         .iter()
         .map(|package| base.join("Packages").join(package))
@@ -119,7 +119,7 @@ fn wt_settings_files(base: &std::path::Path) -> Vec<PathBuf> {
 }
 
 /// Returns whether the file changed (or would change).
-fn theme_settings_file(ctx: &Context, path: &PathBuf, palette: &Palette) -> Result<bool> {
+fn theme_settings_file(ctx: &Context, path: &Path, palette: &Palette) -> Result<bool> {
     let original = fs::read_to_string(path).unwrap_or_default();
     let settings = parse_jsonc(&original)
         .with_context(|| format!("cannot read {} as JSON", path.display()))?;

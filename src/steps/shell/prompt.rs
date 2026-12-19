@@ -62,6 +62,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 }
 
 /// The bundled profile with the theme names filled in.
+#[must_use]
 fn profile() -> String {
     let themes = THEME_SLUGS.map(|slug| format!("'{slug}'")).join(", ");
     PROFILE.replace(THEMES_MARK, &themes)
@@ -176,6 +177,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
 
 /// Whether `installed` is known to be older than `latest`. If one of them can't be read, it
 /// isn't.
+#[must_use]
 fn is_older(installed: &str, latest: &str) -> bool {
     let versions = installed.parse::<Version>().ok().zip(latest.parse().ok());
     versions.is_some_and(|(installed, latest)| installed < latest)

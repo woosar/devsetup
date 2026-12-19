@@ -40,6 +40,7 @@ enum UpdateRoute {
 
 impl UpdateRoute {
     /// `busy` lists the programs that run from the package's folder, if any.
+    #[must_use]
     fn new(manager: PackageManager, busy: String) -> Self {
         match manager {
             PackageManager::Pacman => Self::SystemUpgrade,

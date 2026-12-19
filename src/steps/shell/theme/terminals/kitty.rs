@@ -23,6 +23,7 @@ pub fn kitty_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, Strin
     ])
 }
 
+#[must_use]
 fn kitty_theme(palette: &Palette) -> String {
     let entries: String = palette
         .ansi

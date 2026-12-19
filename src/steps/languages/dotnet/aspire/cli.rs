@@ -16,6 +16,7 @@ enum CliUpdate {
 }
 
 impl CliUpdate {
+    #[must_use]
     fn new(installed: &Version, latest: Option<Version>) -> Self {
         match latest {
             Some(latest) if latest <= *installed => Self::UpToDate,
@@ -66,6 +67,7 @@ pub fn aspire_cli(ctx: &mut Context, prerelease: bool) -> Result<()> {
 }
 
 /// `dotnet tool` only considers prereleases when asked to.
+#[must_use]
 fn tool_args(verb: &'static str, prerelease: bool) -> Vec<&'static str> {
     let mut args = vec!["tool", verb, "--global", "Aspire.Cli"];
     if prerelease {

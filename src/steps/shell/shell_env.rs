@@ -116,7 +116,7 @@ complete -W "{themes}" theme
 const CLIP_ALIAS: &str =
     "command -v xclip >/dev/null 2>&1 && alias clip='xclip -selection clipboard'\n";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shell {
     Zsh,
     Bash,
@@ -240,18 +240,17 @@ fn add_interactive_parts(body: &mut String, foreign: &str, shell: Shell) {
             .lines()
             .any(|line| line.trim_start().starts_with(&format!("alias {name}=")))
     };
-    let mut aliases = String::new();
     // With zsh, oh-my-zsh's kubectl plugin already defines `k` (and ~100 more).
     let wanted: &[(&str, &str)] = if shell == Shell::Zsh {
         &[("kx", "kubectx"), ("kns", "kubens")]
     } else {
         &[("k", "kubectl"), ("kx", "kubectx"), ("kns", "kubens")]
     };
-    for (name, target) in wanted {
-        if !defines_alias(name) {
-            aliases.push_str(&format!("alias {name}={target}\n"));
-        }
-    }
+    let mut aliases: String = wanted
+        .iter()
+        .filter(|(name, _)| !defines_alias(name))
+        .map(|(name, target)| format!("alias {name}={target}\n"))
+        .collect();
     // `... | clip` copies to the clipboard (paste with Ctrl+V / Ctrl+Shift+V). Guarded, since
     // the clipboard step may not have run.
     if !defines_alias("clip") {
@@ -264,6 +263,7 @@ fn add_interactive_parts(body: &mut String, foreign: &str, shell: Shell) {
 }
 
 /// Removes an `open` ... `close` marker block (inclusive) and one blank line before it.
+#[must_use]
 fn remove_block(text: &str, open: &str, close: &str) -> String {
     let mut result = Vec::new();
     let mut skipping = false;

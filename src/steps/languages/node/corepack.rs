@@ -17,6 +17,7 @@ enum PnpmChange {
 }
 
 impl PnpmChange {
+    #[must_use]
     fn new(before: Option<Version>, after: Option<Version>) -> Self {
         match (before, after) {
             (_, None) => Self::NotCallable,

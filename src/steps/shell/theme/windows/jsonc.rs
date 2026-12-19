@@ -11,6 +11,7 @@ pub fn parse_jsonc(text: &str) -> Result<Value> {
     ))?)
 }
 
+#[must_use]
 fn strip_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -52,6 +53,7 @@ fn skip_block(chars: &mut std::iter::Peekable<std::str::Chars>) {
     }
 }
 
+#[must_use]
 fn strip_trailing_commas(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let closes_next = |index: usize| {

@@ -14,6 +14,7 @@ enum ActiveNode {
 }
 
 impl ActiveNode {
+    #[must_use]
     fn new(active: Option<&Version>, target: &NodeTarget) -> Self {
         match active {
             None => Self::Missing,
