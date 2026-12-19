@@ -60,6 +60,7 @@ impl Step {
     }
 
     /// Whether the step exists on this platform at all.
+    #[must_use]
     pub fn supports(self, platform: &Platform) -> bool {
         match self {
             Self::Git
@@ -79,6 +80,7 @@ impl Step {
     }
 
     /// Whether the options ask for this step.
+    #[must_use]
     pub fn wanted(self, args: &CliArgs) -> bool {
         match self {
             Self::SystemUpgrade => args.system_upgrade,
@@ -101,6 +103,7 @@ impl Step {
     }
 
     /// Whether the step can follow release candidates / previews (`--prerelease`) here.
+    #[must_use]
     pub fn offers_prerelease(self, platform: &Platform) -> bool {
         match self {
             Self::Rust | Self::DotNet => true,
@@ -123,6 +126,7 @@ impl Step {
     }
 
     /// Steps that keep shared state consistent run even when `--only` names others.
+    #[must_use]
     pub fn always_runs(self) -> bool {
         match self {
             Self::ShellEnv => true,

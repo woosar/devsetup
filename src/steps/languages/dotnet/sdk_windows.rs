@@ -44,16 +44,13 @@ pub fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
         ctx.packages.install(&ctx.programs, &id, &ctx.out)?;
         ctx.programs.refresh_path(&ctx.platform);
         let version = newest(&channel_sdks(&ctx.programs, channel))
-            .map(|(version, _)| version)
-            .unwrap_or_default();
+            .map_or_else(String::new, |(version, _)| version.to_string());
         ctx.out.ok(&format!("SDK {channel} installed ({version})."));
         ctx.out.record("DotNet", Status::Installed, &version, "");
         return Ok(());
     }
 
-    let current = newest(&in_channel)
-        .map(|(version, _)| version)
-        .unwrap_or_default();
+    let current = newest(&in_channel).map_or_else(String::new, |(version, _)| version.to_string());
     if ctx.args.skip_updates {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out.record("DotNet", Status::Skipped, &current, "");
@@ -96,8 +93,7 @@ pub fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
     ctx.packages.upgrade(&ctx.programs, &id, &ctx.out)?;
     ctx.programs.refresh_path(&ctx.platform);
     let new = newest(&channel_sdks(&ctx.programs, channel))
-        .map(|(version, _)| version)
-        .unwrap_or_default();
+        .map_or_else(String::new, |(version, _)| version.to_string());
     ctx.out.ok(&format!("SDK updated: {current} -> {new}"));
     ctx.out
         .record("DotNet", Status::Updated, &new, &format!("was {current}"));

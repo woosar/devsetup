@@ -17,6 +17,7 @@ pub fn alacritty_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, S
     ])
 }
 
+#[must_use]
 fn alacritty_theme(palette: &Palette) -> String {
     let group = |title: &str, pick: fn(&Palette, usize) -> &'static str| {
         let entries: String = ANSI_NAMES
@@ -41,6 +42,7 @@ fn alacritty_theme(palette: &Palette) -> String {
 }
 
 /// Adds `import` to `[general] import = [...]`, the one place Alacritty reads theme files from.
+#[must_use]
 fn alacritty_import(text: &str, import: &str) -> String {
     if text.contains(import) {
         return text.to_string();

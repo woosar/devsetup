@@ -17,10 +17,12 @@ pub struct Channel {
 }
 
 impl Channel {
+    #[must_use]
     pub fn major(&self) -> &str {
         &self.major
     }
 
+    #[must_use]
     pub fn is_preview(&self) -> bool {
         self.preview
     }
@@ -65,6 +67,7 @@ pub fn resolve_channel(ctx: &Context, prerelease: bool) -> Result<Channel> {
 }
 
 /// Every channel in the release index that is not end-of-life.
+#[must_use]
 fn channels(index: &Value) -> Vec<Channel> {
     index["releases-index"]
         .as_array()

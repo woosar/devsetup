@@ -17,6 +17,7 @@ pub fn ghostty_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, Str
     Ok(vec![(theme, ghostty_theme(palette)), (config, config_text)])
 }
 
+#[must_use]
 fn ghostty_theme(palette: &Palette) -> String {
     let entries: String = palette
         .ansi
@@ -36,6 +37,7 @@ fn ghostty_theme(palette: &Palette) -> String {
 }
 
 /// Sets `key = value` in a flat `key = value` config, replacing the first such line.
+#[must_use]
 fn set_assignment(text: &str, key: &str, value: &str) -> String {
     let wanted = format!("{key} = {value}");
     let is_key = |line: &str| {

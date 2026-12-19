@@ -7,7 +7,7 @@ use crate::context::Context;
 use crate::options::THEME_SLUGS;
 use crate::output::Status;
 use crate::programs::Programs;
-use crate::system;
+use crate::system::Version;
 
 const OH_MY_POSH_ID: &str = "JanDeDobbeleer.OhMyPosh";
 const THEME: &str = include_str!("../../../assets/powerlevel10k_lean.omp.json");
@@ -62,6 +62,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 }
 
 /// The bundled profile with the theme names filled in.
+#[must_use]
 fn profile() -> String {
     let themes = THEME_SLUGS.map(|slug| format!("'{slug}'")).join(", ");
     PROFILE.replace(THEMES_MARK, &themes)
@@ -100,9 +101,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
             ctx.out.record(&tool, Status::Skipped, version, "");
             return Ok(());
         }
-        (Some(version), Some(latest))
-            if system::version_at_least(version, latest) != Some(false) =>
-        {
+        (Some(version), Some(latest)) if !is_older(version, latest) => {
             ctx.out.ok(&format!("{tool} is up to date ({version})."));
             ctx.out.record(&tool, Status::UpToDate, version, "");
             return Ok(());
@@ -174,6 +173,14 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
             .unwrap_or_default(),
     );
     Ok(())
+}
+
+/// Whether `installed` is known to be older than `latest`. If one of them can't be read, it
+/// isn't.
+#[must_use]
+fn is_older(installed: &str, latest: &str) -> bool {
+    let versions = installed.parse::<Version>().ok().zip(latest.parse().ok());
+    versions.is_some_and(|(installed, latest)| installed < latest)
 }
 
 /// The newest version of a module on the PowerShell Gallery (OData feed).

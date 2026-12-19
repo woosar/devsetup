@@ -45,6 +45,7 @@ pub fn konsole_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, Str
     Ok(files)
 }
 
+#[must_use]
 fn konsole_scheme(palette: &Palette) -> String {
     let color = |section: String, hex: &str| {
         let (r, g, b) = rgb(hex);
@@ -66,6 +67,7 @@ fn konsole_scheme(palette: &Palette) -> String {
     )
 }
 
+#[must_use]
 fn ini_value(text: &str, section: &str, key: &str) -> Option<String> {
     let header = format!("[{section}]");
     text.lines()
@@ -80,6 +82,7 @@ fn ini_value(text: &str, section: &str, key: &str) -> Option<String> {
 }
 
 /// Sets `key=value` inside `[section]`, adding the line or the section when missing.
+#[must_use]
 fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
     let header = format!("[{section}]");
     let wanted = format!("{key}={value}");

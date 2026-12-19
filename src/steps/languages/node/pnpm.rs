@@ -1,14 +1,14 @@
-use std::fs;
 use std::path::Path;
 
 use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::output::Status;
-use crate::system;
+use crate::system::{self, Version};
 
 /// A pnpm from pnpm's own installer lives in PNPM_HOME (`AppData\Local\pnpm`,
 /// `~/.local/share/pnpm`), directly or, since pnpm 12, in its `bin` subfolder.
+#[must_use]
 pub fn is_standalone_pnpm(path: &Path) -> bool {
     path.ancestors()
         .skip(1)
@@ -35,17 +35,19 @@ pub fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>)
         .info("corepack is left off, so this pnpm stays the only one on PATH.");
     ctx.out
         .record("corepack", Status::Skipped, "", "standalone pnpm in use");
-    let current_text = current.clone().unwrap_or_default();
+    let current_text = current
+        .as_ref()
+        .map_or_else(String::new, Version::to_string);
 
     match (&current, latest) {
         (Some(_), _) if ctx.args.skip_updates => {
             ctx.out.record("pnpm", Status::Skipped, &current_text, "");
             return Ok(());
         }
-        (Some(version), Some(latest)) if system::same_version(version, latest) => {
+        (Some(version), Some(latest)) if version.is_tagged(latest) => {
             ctx.out.ok(&format!("pnpm is up to date ({version})."));
             ctx.out
-                .record("pnpm", Status::UpToDate, version, "standalone");
+                .record("pnpm", Status::UpToDate, version.as_str(), "standalone");
             return Ok(());
         }
         (Some(version), Some(latest)) => ctx
@@ -85,7 +87,8 @@ pub fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>)
                 "repaired".into()
             };
             ctx.out.ok(&format!("pnpm {new} ready ({detail})"));
-            ctx.out.record("pnpm", Status::Updated, &new, &detail);
+            ctx.out
+                .record("pnpm", Status::Updated, new.as_str(), &detail);
         }
         None => {
             ctx.out
@@ -115,16 +118,11 @@ fn run_pnpm_installer(ctx: &Context) -> Result<()> {
             ],
         )?
     } else {
-        let temp = system::temp_dir("pnpm")?;
-        let script = temp.join("install.sh");
-        let result = ctx
-            .download("https://get.pnpm.io/install.sh", &script)
-            .and_then(|()| {
-                ctx.programs
-                    .run_attached("sh", &[&script.to_string_lossy()])
-            });
-        let _ = fs::remove_dir_all(&temp);
-        result?
+        let dir = system::scratch_dir("pnpm")?;
+        let script = dir.path().join("install.sh");
+        ctx.download("https://get.pnpm.io/install.sh", &script)?;
+        ctx.programs
+            .run_attached("sh", &[&script.to_string_lossy()])?
     };
     if !run.success() {
         bail!("the pnpm installer failed with exit code {}", run.code);

@@ -10,7 +10,7 @@ use crate::options::CliArgs;
 use crate::output::Reporter;
 use crate::packages::{PackageManager, Packages};
 use crate::programs::Programs;
-use crate::system::{self, Platform};
+use crate::system::{Platform, Version};
 
 /// Everything a step needs: the options, the platform, output, programs, and network access.
 #[derive(Debug)]
@@ -156,7 +156,9 @@ impl Context {
                         .is_some_and(|tag| !tag.is_empty())
             })
             .max_by_key(|release| {
-                system::release_order(release["tag_name"].as_str().unwrap_or_default())
+                release["tag_name"]
+                    .as_str()
+                    .and_then(|tag| tag.parse::<Version>().ok())
             })
             .cloned()
             .with_context(|| format!("no release found for {repository}"))

@@ -71,6 +71,7 @@ impl Emulator {
             })
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Emulator::Alacritty => "Alacritty",

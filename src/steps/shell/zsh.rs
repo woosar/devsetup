@@ -322,16 +322,13 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
     }
     let tag = ctx.github_latest_tag("ryanoasis/nerd-fonts")?;
     let url = format!("https://github.com/ryanoasis/nerd-fonts/releases/download/{tag}/Meslo.zip");
-    let dir = system::temp_dir("font")?;
-    let archive = dir.join("Meslo.zip");
-    let result = ctx.download(&url, &archive).and_then(|()| {
-        system::extract_zip(&archive, &target, |name| {
-            let file = name.rsplit('/').next().unwrap_or(name);
-            file.ends_with(".ttf").then(|| PathBuf::from(file))
-        })
-    });
-    let _ = fs::remove_dir_all(&dir);
-    let count = result?;
+    let dir = system::scratch_dir("font")?;
+    let archive = dir.path().join("Meslo.zip");
+    ctx.download(&url, &archive)?;
+    let count = system::extract_zip(&archive, &target, |name| {
+        let file = name.rsplit('/').next().unwrap_or(name);
+        file.ends_with(".ttf").then(|| PathBuf::from(file))
+    })?;
     ctx.programs.capture("fc-cache", &["-f"]);
     ctx.out.ok(&format!(
         "installed {count} Meslo Nerd Font files into {}",

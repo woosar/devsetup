@@ -33,6 +33,7 @@ fn upsert_scheme(root: &mut Map<String, Value>, palette: &Palette) {
     }
 }
 
+#[must_use]
 fn wt_scheme(palette: &Palette) -> Value {
     let mut scheme = Map::new();
     scheme.insert("name".into(), palette.name.into());

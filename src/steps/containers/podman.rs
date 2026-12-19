@@ -3,7 +3,7 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::output::Status;
 use crate::programs::Programs;
-use crate::system;
+use crate::system::Version;
 
 const WINGET_ID: &str = "RedHat.Podman";
 
@@ -23,7 +23,10 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     let foreign = ctx.programs.find("podman").is_some()
         && !ctx.packages.is_installed(&ctx.programs, WINGET_ID);
     if foreign && !ctx.args.skip_updates {
-        let current = podman_version(&ctx.programs).unwrap_or_else(|| "unknown".into());
+        let installed = podman_version(&ctx.programs);
+        let current = installed
+            .as_ref()
+            .map_or_else(|| "unknown".into(), Version::to_string);
         ctx.out.ok(&format!("Podman {current} found"));
         ctx.out
             .info("Not winget-managed (installed by Podman Desktop or the Podman installer).");
@@ -55,7 +58,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
                 ctx.out
                     .record("Podman", Status::Skipped, &current, "not winget-managed");
             }
-            Some(offered) if system::version_at_least(&current, &offered) != Some(false) => {
+            Some(offered) if !is_older(installed.as_ref(), &offered) => {
                 ctx.out.ok(&format!(
                     "Podman {current} is at or ahead of winget's {offered}. Leaving it alone."
                 ));
@@ -85,6 +88,15 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     ctx.ensure_system_package("Podman", WINGET_ID, "podman", &["--version"])
 }
 
-fn podman_version(programs: &Programs) -> Option<String> {
+/// Whether the installed version is known to be older than what winget offers. If one of them
+/// can't be read, it isn't.
+#[must_use]
+fn is_older(installed: Option<&Version>, offered: &str) -> bool {
+    installed
+        .zip(offered.parse::<Version>().ok())
+        .is_some_and(|(installed, offered)| *installed < offered)
+}
+
+fn podman_version(programs: &Programs) -> Option<Version> {
     programs.tool_version("podman", &["--version"])
 }

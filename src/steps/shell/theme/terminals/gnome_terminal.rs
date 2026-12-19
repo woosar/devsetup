@@ -70,6 +70,7 @@ pub fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
 }
 
 /// The profile keys, as dconf prints their values.
+#[must_use]
 fn gnome_settings(palette: &Palette) -> Vec<(String, String)> {
     let quoted = |hex: &str| format!("'{hex}'");
     let ansi: Vec<String> = palette.ansi.iter().map(|hex| quoted(hex)).collect();
