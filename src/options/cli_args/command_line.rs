@@ -2,8 +2,12 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
+use crate::options::cli_args::CliArgs;
+use crate::options::modes::{
+    Action, ConfigFiles, Downloads, LogTarget, OptionalPart, RunMode, SystemUpgrade, Updates,
+};
 use crate::options::palette::{self, Palette};
-use crate::options::steps::{PrereleaseSteps, StepList};
+use crate::options::steps::{PrereleaseSteps, SelectionConflict, StepList, StepSelection};
 use crate::options::versions::{DotNetChannel, NodeRequest};
 use crate::system::Version;
 
@@ -47,23 +51,23 @@ pub struct CommandLine {
 
     /// Show the steps for this platform and exit
     #[arg(long)]
-    pub list: bool,
+    list: bool,
 
     /// Run only these steps (see --list)
     #[arg(long, value_name = "a,b,...", value_parser = StepList::at_least_one)]
-    pub only: Option<StepList>,
+    only: Option<StepList>,
 
     /// Run everything except these steps
     #[arg(long, value_name = "a,b,...")]
-    pub skip: Option<StepList>,
+    skip: Option<StepList>,
 
     /// Report what would happen, change nothing
     #[arg(long)]
-    pub dry_run: bool,
+    dry_run: bool,
 
     /// Install what is missing, leave installed tools alone
     #[arg(long)]
-    pub skip_updates: bool,
+    skip_updates: bool,
 
     #[arg(
         long,
@@ -71,18 +75,18 @@ pub struct CommandLine {
         help = "Only install and upgrade tools; leave every config file,\n\
                 shell rc and the login shell untouched"
     )]
-    pub no_config: bool,
+    no_config: bool,
 
     #[arg(
         long,
         help = "Reinstall downloaded tools and regenerate files even when\n\
                 they are already current"
     )]
-    pub force: bool,
+    force: bool,
 
     /// Linux: run a full 'apt upgrade' / 'pacman -Syu' first
     #[arg(long)]
-    pub system_upgrade: bool,
+    system_upgrade: bool,
 
     #[arg(
         long,
@@ -90,11 +94,11 @@ pub struct CommandLine {
         help = "Follow release candidates / previews instead of the latest\n\
                 stable release for these steps (--list marks which offer one)"
     )]
-    pub prerelease: Option<PrereleaseSteps>,
+    prerelease: Option<PrereleaseSteps>,
 
     /// 'latest' (default), 'lts' or an exact version like 22.14.0
     #[arg(long, value_name = "v")]
-    pub node_version: Option<NodeRequest>,
+    node_version: Option<NodeRequest>,
 
     #[arg(
         long,
@@ -102,27 +106,27 @@ pub struct CommandLine {
         help = ".NET SDK major version to keep current, or 'latest' for the\n\
                 newest one (default; a preview major with --prerelease dotnet)"
     )]
-    pub dotnet_channel: Option<DotNetChannel>,
+    dotnet_channel: Option<DotNetChannel>,
 
     /// Fail the protobuf step below this protoc (default 33.0)
     #[arg(long, value_name = "version")]
-    pub min_protoc: Option<Version>,
+    min_protoc: Option<Version>,
 
     /// Skip the Aspire CLI and templates
     #[arg(long)]
-    pub no_aspire: bool,
+    no_aspire: bool,
 
     /// Skip corepack and pnpm
     #[arg(long)]
-    pub no_corepack: bool,
+    no_corepack: bool,
 
     /// Linux: do not make zsh the login shell
     #[arg(long)]
-    pub no_chsh: bool,
+    no_chsh: bool,
 
     /// Linux: do not create the two offline test contexts
     #[arg(long)]
-    pub no_kube_scaffold: bool,
+    no_kube_scaffold: bool,
 
     #[arg(
         long,
@@ -134,18 +138,67 @@ pub struct CommandLine {
                 which PowerShell / zsh / bash load; `theme <name>` in those\n\
                 shells switches it"
     )]
-    pub theme: Option<&'static Palette>,
+    theme: Option<&'static Palette>,
 
     #[arg(
         long,
         value_name = "dir",
         help = "Where the full run log (transcript) goes\n(default ~/dev_install_logs)"
     )]
-    pub log_dir: Option<PathBuf>,
+    log_dir: Option<PathBuf>,
 
     /// Do not write a run log
     #[arg(long)]
-    pub no_log: bool,
+    no_log: bool,
+}
+
+impl TryFrom<CommandLine> for CliArgs {
+    type Error = SelectionConflict;
+
+    fn try_from(line: CommandLine) -> Result<Self, Self::Error> {
+        fn either<T>(is_given: bool, given: T, default: T) -> T {
+            if is_given { given } else { default }
+        }
+        let left_out = [
+            (line.no_aspire, OptionalPart::Aspire),
+            (line.no_corepack, OptionalPart::Corepack),
+            (line.no_chsh, OptionalPart::LoginShell),
+            (line.no_kube_scaffold, OptionalPart::KubeScaffold),
+        ];
+        Ok(Self {
+            action: either(line.list, Action::List, Action::Run),
+            selection: StepSelection::new(line.only, line.skip)?,
+            mode: either(line.dry_run, RunMode::DryRun, RunMode::Apply),
+            updates: either(line.skip_updates, Updates::Skip, Updates::Install),
+            downloads: either(line.force, Downloads::Always, Downloads::WhenOutdated),
+            config_files: either(line.no_config, ConfigFiles::Untouched, ConfigFiles::Managed),
+            system_upgrade: either(
+                line.system_upgrade,
+                SystemUpgrade::First,
+                SystemUpgrade::Skip,
+            ),
+            prerelease: line.prerelease.unwrap_or_default(),
+            node: line.node_version.unwrap_or_default(),
+            dotnet: line.dotnet_channel.unwrap_or_default(),
+            min_protoc: line.min_protoc.unwrap_or_else(default_min_protoc),
+            left_out: left_out
+                .into_iter()
+                .filter_map(|(is_left_out, part)| is_left_out.then_some(part))
+                .collect(),
+            theme: line.theme,
+            log: match line.log_dir {
+                _ if line.no_log => LogTarget::Off,
+                Some(dir) => LogTarget::Dir(dir),
+                None => LogTarget::DefaultDir,
+            },
+        })
+    }
+}
+
+/// gRPC toolchains break silently against an older protoc.
+#[must_use]
+fn default_min_protoc() -> Version {
+    "33.0".parse().expect("33.0 is a version: digits and a dot")
 }
 
 fn theme(name: &str) -> Result<&'static Palette, String> {

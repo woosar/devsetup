@@ -1,5 +1,4 @@
 mod cli_args;
-mod command_line;
 mod modes;
 pub mod palette;
 mod steps;

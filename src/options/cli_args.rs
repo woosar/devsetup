@@ -1,13 +1,16 @@
+// Below this file, so that it can build a `CliArgs` from private fields.
+mod command_line;
+
 use anyhow::{Result, anyhow};
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 
-use crate::options::command_line::CommandLine;
+use crate::options::cli_args::command_line::CommandLine;
 use crate::options::modes::{
     Action, ConfigFiles, Downloads, LogTarget, OptionalPart, RunMode, SystemUpgrade, Updates,
 };
 use crate::options::palette::{self, Palette};
-use crate::options::steps::{PrereleaseSteps, SelectionConflict, StepSelection, Track};
+use crate::options::steps::{PrereleaseSteps, StepSelection, Track};
 use crate::options::versions::{DotNetChannel, NodeRequest};
 use crate::step::Step;
 use crate::system::{Environment, Version};
@@ -141,55 +144,6 @@ fn first_paragraph(message: &str) -> String {
         .unwrap_or(message)
         .trim_end()
         .to_string()
-}
-
-impl TryFrom<CommandLine> for CliArgs {
-    type Error = SelectionConflict;
-
-    fn try_from(line: CommandLine) -> Result<Self, Self::Error> {
-        fn either<T>(is_given: bool, given: T, default: T) -> T {
-            if is_given { given } else { default }
-        }
-        let left_out = [
-            (line.no_aspire, OptionalPart::Aspire),
-            (line.no_corepack, OptionalPart::Corepack),
-            (line.no_chsh, OptionalPart::LoginShell),
-            (line.no_kube_scaffold, OptionalPart::KubeScaffold),
-        ];
-        Ok(Self {
-            action: either(line.list, Action::List, Action::Run),
-            selection: StepSelection::new(line.only, line.skip)?,
-            mode: either(line.dry_run, RunMode::DryRun, RunMode::Apply),
-            updates: either(line.skip_updates, Updates::Skip, Updates::Install),
-            downloads: either(line.force, Downloads::Always, Downloads::WhenOutdated),
-            config_files: either(line.no_config, ConfigFiles::Untouched, ConfigFiles::Managed),
-            system_upgrade: either(
-                line.system_upgrade,
-                SystemUpgrade::First,
-                SystemUpgrade::Skip,
-            ),
-            prerelease: line.prerelease.unwrap_or_default(),
-            node: line.node_version.unwrap_or_default(),
-            dotnet: line.dotnet_channel.unwrap_or_default(),
-            min_protoc: line.min_protoc.unwrap_or_else(default_min_protoc),
-            left_out: left_out
-                .into_iter()
-                .filter_map(|(is_left_out, part)| is_left_out.then_some(part))
-                .collect(),
-            theme: line.theme,
-            log: match line.log_dir {
-                _ if line.no_log => LogTarget::Off,
-                Some(dir) => LogTarget::Dir(dir),
-                None => LogTarget::DefaultDir,
-            },
-        })
-    }
-}
-
-/// gRPC toolchains break silently against an older protoc.
-#[must_use]
-fn default_min_protoc() -> Version {
-    "33.0".parse().expect("33.0 is a version: digits and a dot")
 }
 
 #[cfg(test)]
