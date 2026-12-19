@@ -6,7 +6,6 @@ use anyhow::{Result, bail};
 use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
-use crate::programs;
 use crate::system::{self, Platform};
 
 /// The p10k config this setup was captured from (`p10k configure`: lean, nerdfont-v3,
@@ -84,10 +83,14 @@ impl Step for ZshStep {
 
 fn login_shell(ctx: &mut Context) -> Result<()> {
     ctx.out.phase("Login shell");
-    let user = programs::capture("id", &["-un"])
+    let user = ctx
+        .programs
+        .capture("id", &["-un"])
         .map(|run| run.stdout.trim().to_string())
         .unwrap_or_else(system::user_name);
-    let current = programs::capture("getent", &["passwd", &user])
+    let current = ctx
+        .programs
+        .capture("getent", &["passwd", &user])
         .and_then(|run| run.stdout.trim().rsplit(':').next().map(str::to_string))
         .unwrap_or_default();
     if current.ends_with("/zsh") {
@@ -96,7 +99,7 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
             .record("login shell", Status::UpToDate, "", &current);
         return Ok(());
     }
-    let Some(zsh) = programs::find_program("zsh") else {
+    let Some(zsh) = ctx.programs.find("zsh") else {
         if ctx.dry_run() {
             ctx.out
                 .act("would make zsh the login shell (chsh) once it is installed");
@@ -132,13 +135,13 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
     // stdin, which the TUI cannot hand over, while sudo reuses the credentials it confirmed
     // up front (`sudo -v`).
     let chsh = ["chsh", "-s", zsh.as_str(), user.as_str()];
-    let (program, args): (&str, &[&str]) = if programs::is_root() {
+    let (program, args): (&str, &[&str]) = if ctx.programs.is_root() {
         (chsh[0], &chsh[1..])
     } else {
         ("sudo", &chsh)
     };
     ctx.out.info(&format!("{program} {}", args.join(" ")));
-    let run = programs::run_attached(program, args)?;
+    let run = ctx.programs.run_attached(program, args)?;
     if !run.success() {
         bail!(
             "{program} {} failed with exit code {}",
@@ -303,7 +306,7 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
         ctx.out.info("WSL: the terminal runs on Windows, which renders the font; the Windows prompt step installs it there.");
         return Ok(());
     }
-    let Some(list) = programs::capture("fc-list", &[":", "family"]) else {
+    let Some(list) = ctx.programs.capture("fc-list", &[":", "family"]) else {
         ctx.out
             .info("fontconfig (fc-list) not found; skipping the font check (headless system?).");
         return Ok(());
@@ -342,7 +345,7 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
     });
     let _ = fs::remove_dir_all(&dir);
     let count = result?;
-    programs::capture("fc-cache", &["-f"]);
+    ctx.programs.capture("fc-cache", &["-f"]);
     ctx.out.ok(&format!(
         "installed {count} Meslo Nerd Font files into {}",
         target.display()

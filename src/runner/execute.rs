@@ -6,7 +6,6 @@ use crate::context::Context;
 use crate::data_structures::Step;
 use crate::options::CliArgs;
 use crate::output::{Status, end_log};
-use crate::programs::find_program;
 use crate::runner::Outcome;
 use crate::runner::prepared::{Prepared, prepare, select};
 use crate::runner::refused::Refused;
@@ -22,7 +21,7 @@ pub fn cancel() {
 /// or to the event sink while one is set.
 pub fn execute(args: CliArgs) -> Result<Outcome> {
     let Prepared { mut ctx, steps } = prepare(args)?;
-    if ctx.platform.is_windows() && find_program("winget").is_none() {
+    if ctx.platform.is_windows() && ctx.programs.find("winget").is_none() {
         bail!(Refused(
             "winget (App Installer) was not found on PATH.\nInstall 'App Installer' from the Microsoft Store or https://github.com/microsoft/winget-cli/releases/latest".into()
         ));

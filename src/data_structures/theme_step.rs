@@ -9,7 +9,6 @@ use crate::data_structures::{Step, windows_theme};
 use crate::options::CliArgs;
 use crate::options::palette::{self, Palette};
 use crate::output::Status;
-use crate::programs;
 use crate::system::{self, Platform};
 
 const OMARCHY_SET: &str = "omarchy-theme-set";
@@ -54,7 +53,7 @@ impl Step for ThemeStep {
             ctx.out.phase("Classic console window (conhost)");
             return windows_theme::console_colors(ctx, palette);
         }
-        if programs::find_program(OMARCHY_SET).is_some() {
+        if ctx.programs.find(OMARCHY_SET).is_some() {
             ctx.out.phase("Omarchy desktop theme");
             return omarchy(ctx, palette);
         }
@@ -170,7 +169,9 @@ fn omarchy(ctx: &mut Context, palette: &Palette) -> Result<()> {
             .record("Omarchy theme", Status::WouldUpdate, palette.slug, &was);
         return Ok(());
     }
-    let run = programs::run_logged(&ctx.out, OMARCHY_SET, &[palette.slug])?;
+    let run = ctx
+        .programs
+        .run_logged(&ctx.out, OMARCHY_SET, &[palette.slug])?;
     let status = if run.success() {
         Status::Updated
     } else {

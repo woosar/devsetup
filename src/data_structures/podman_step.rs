@@ -4,7 +4,7 @@ use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
 use crate::packages::PackageManager;
-use crate::programs;
+use crate::programs::Programs;
 use crate::system::{self, Platform};
 
 const WINGET_ID: &str = "RedHat.Podman";
@@ -34,30 +34,33 @@ impl Step for PodmanStep {
         }
 
         let winget = PackageManager::Winget;
-        let foreign = programs::find_program("podman").is_some() && !winget.is_installed(WINGET_ID);
+        let foreign =
+            ctx.programs.find("podman").is_some() && !winget.is_installed(&ctx.programs, WINGET_ID);
         if foreign && !ctx.args.skip_updates {
-            let current = podman_version().unwrap_or_else(|| "unknown".into());
+            let current = podman_version(&ctx.programs).unwrap_or_else(|| "unknown".into());
             ctx.out.ok(&format!("Podman {current} found"));
             ctx.out
                 .info("Not winget-managed (installed by Podman Desktop or the Podman installer).");
-            let offered = programs::capture(
-                "winget",
-                &[
-                    "show",
-                    "--id",
-                    WINGET_ID,
-                    "--exact",
-                    "--disable-interactivity",
-                    "--accept-source-agreements",
-                ],
-            )
-            .and_then(|run| {
-                run.stdout.lines().find_map(|line| {
-                    line.trim()
-                        .strip_prefix("Version:")
-                        .map(|version| version.trim().to_string())
-                })
-            });
+            let offered = ctx
+                .programs
+                .capture(
+                    "winget",
+                    &[
+                        "show",
+                        "--id",
+                        WINGET_ID,
+                        "--exact",
+                        "--disable-interactivity",
+                        "--accept-source-agreements",
+                    ],
+                )
+                .and_then(|run| {
+                    run.stdout.lines().find_map(|line| {
+                        line.trim()
+                            .strip_prefix("Version:")
+                            .map(|version| version.trim().to_string())
+                    })
+                });
             match offered {
                 None => {
                     ctx.out.warn("Could not determine the winget version; leaving the existing install alone.");
@@ -96,6 +99,6 @@ impl Step for PodmanStep {
     }
 }
 
-fn podman_version() -> Option<String> {
-    programs::tool_version("podman", &["--version"])
+fn podman_version(programs: &Programs) -> Option<String> {
+    programs.tool_version("podman", &["--version"])
 }

@@ -3,10 +3,7 @@ use std::path::Path;
 use anyhow::{Result, bail};
 
 use crate::context::Context;
-use crate::programs::{
-    CommandOutput, RegistryScope, broadcast_environment_change, capture, expand_windows_vars,
-    refresh_path, registry_value,
-};
+use crate::programs::{CommandOutput, RegistryScope, broadcast_environment_change, registry_value};
 
 impl Context {
     /// Windows: makes `dir` part of the PATH every new terminal gets, by appending it to the
@@ -14,7 +11,7 @@ impl Context {
     /// value is written as REG_EXPAND_SZ so `%VAR%` entries keep working, and running programs
     /// (Explorer, so new terminals) are told the environment changed. Returns whether the user
     /// PATH changed (or would change on a dry run).
-    pub fn ensure_user_path(&self, dir: &Path) -> Result<bool> {
+    pub fn ensure_user_path(&mut self, dir: &Path) -> Result<bool> {
         let comparable = |path: &Path| {
             path.to_string_lossy()
                 .trim_end_matches(['\\', '/'])
@@ -25,7 +22,7 @@ impl Context {
             .into_iter()
             .filter_map(|scope| registry_value(scope, "Path"))
             .any(|path| {
-                std::env::split_paths(&expand_windows_vars(&path))
+                std::env::split_paths(&self.programs.expand_windows_vars(&path))
                     .any(|entry| comparable(&entry) == wanted)
             });
         if persisted {
@@ -44,7 +41,7 @@ impl Context {
         } else {
             format!("{current};{dir_text}")
         };
-        let run = capture(
+        let run = self.programs.capture(
             "reg",
             &[
                 "add",
@@ -66,7 +63,7 @@ impl Context {
             );
         }
         broadcast_environment_change();
-        refresh_path(&self.platform);
+        self.programs.refresh_path(&self.platform);
         self.out.ok(&format!(
             "added {} to the user PATH (new terminals pick it up)",
             dir.display()

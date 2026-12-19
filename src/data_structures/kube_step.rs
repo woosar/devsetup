@@ -6,7 +6,6 @@ use anyhow::{Context as _, Result, bail};
 use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
-use crate::programs;
 use crate::system::{self, Platform};
 
 const TEMPLATE_MARKER: &str = "Template for one machine";
@@ -184,7 +183,7 @@ fn plan(
     latest: &str,
 ) -> Option<String> {
     let ours = local_bin(ctx).join(program);
-    let found = programs::find_program(program);
+    let found = ctx.programs.find(program);
     let current_text = current.clone().unwrap_or_default();
     if let Some(location) = &found {
         ctx.out.ok(&format!(
@@ -237,7 +236,7 @@ fn plan(
 }
 
 fn finish(ctx: &mut Context, tool: &str, before: &str, latest: &str) {
-    programs::refresh_path(&ctx.platform);
+    ctx.programs.refresh_path(&ctx.platform);
     ctx.out.ok(&format!(
         "installed {tool} {latest} -> {}",
         local_bin(ctx).display()
@@ -261,7 +260,9 @@ fn kubectl(ctx: &mut Context) -> Result<()> {
         .context("could not reach dl.k8s.io")?
         .trim()
         .to_string();
-    let current = programs::tool_version("kubectl", &["version", "--client"]);
+    let current = ctx
+        .programs
+        .tool_version("kubectl", &["version", "--client"]);
     let Some(before) = plan(ctx, "kubectl", "kubectl", current, &latest) else {
         return Ok(());
     };
@@ -285,7 +286,7 @@ fn kubectl(ctx: &mut Context) -> Result<()> {
 
 fn kubectx(ctx: &mut Context) -> Result<()> {
     let tag = ctx.github_latest_tag("ahmetb/kubectx")?;
-    let current = programs::tool_version("kubectx", &["--version"]);
+    let current = ctx.programs.tool_version("kubectx", &["--version"]);
     let Some(before) = plan(ctx, "kubectx", "kubectx", current, &tag) else {
         return Ok(());
     };
@@ -317,10 +318,13 @@ fn kubectx(ctx: &mut Context) -> Result<()> {
 
 fn fzf(ctx: &mut Context) -> Result<()> {
     // kubectx only needs *an* fzf; one from the distro or elsewhere is left alone.
-    if let Some(location) = programs::find_program("fzf")
+    if let Some(location) = ctx.programs.find("fzf")
         && location != local_bin(ctx).join("fzf")
     {
-        let version = programs::tool_version("fzf", &["--version"]).unwrap_or_default();
+        let version = ctx
+            .programs
+            .tool_version("fzf", &["--version"])
+            .unwrap_or_default();
         ctx.out.ok(&format!(
             "fzf {version} already on PATH at {}; kubectx/kubens will use it",
             location.display()
@@ -331,7 +335,7 @@ fn fzf(ctx: &mut Context) -> Result<()> {
     }
     let tag = ctx.github_latest_tag("junegunn/fzf")?;
     let version = tag.trim_start_matches('v').to_string();
-    let current = programs::tool_version("fzf", &["--version"]);
+    let current = ctx.programs.tool_version("fzf", &["--version"]);
     let Some(before) = plan(ctx, "fzf", "fzf", current, &version) else {
         return Ok(());
     };
@@ -357,7 +361,9 @@ fn fzf(ctx: &mut Context) -> Result<()> {
 
 fn helm(ctx: &mut Context) -> Result<()> {
     let tag = ctx.github_latest_tag("helm/helm")?;
-    let current = programs::capture("helm", &["version", "--template", "{{.Version}}"])
+    let current = ctx
+        .programs
+        .capture("helm", &["version", "--template", "{{.Version}}"])
         .and_then(|run| system::first_version(&run.stdout));
     let Some(before) = plan(ctx, "helm", "helm", current, &tag) else {
         return Ok(());
@@ -390,8 +396,10 @@ fn completions(ctx: &mut Context) -> Result<()> {
         .platform
         .home
         .join(".local/share/bash-completion/completions");
-    let tag =
-        programs::tool_version("kubectx", &["--version"]).map(|version| format!("v{version}"));
+    let tag = ctx
+        .programs
+        .tool_version("kubectx", &["--version"])
+        .map(|version| format!("v{version}"));
     let Some(tag) = tag else {
         ctx.out
             .info("kubectx not installed yet; completions follow on the next run.");
@@ -425,12 +433,14 @@ fn completions(ctx: &mut Context) -> Result<()> {
         );
     }
     for (path, program) in &generated {
-        if (path.is_file() && !ctx.args.force) || programs::find_program(program).is_none() {
+        if (path.is_file() && !ctx.args.force) || ctx.programs.find(program).is_none() {
             continue;
         }
         if !ctx.dry_run() {
-            let run =
-                programs::capture(program, &["completion", "bash"]).filter(|run| run.success());
+            let run = ctx
+                .programs
+                .capture(program, &["completion", "bash"])
+                .filter(|run| run.success());
             let Some(run) = run else {
                 ctx.out.warn(&format!("{program} completion bash failed"));
                 continue;

@@ -41,7 +41,7 @@ impl Step for SystemUpgradeStep {
                 .record("system", Status::WouldUpdate, "", manager.name());
             return Ok(());
         }
-        manager.system_upgrade(&ctx.out)?;
+        manager.system_upgrade(&ctx.programs, &ctx.out)?;
         ctx.apt_refreshed = true;
         ctx.out.ok("system packages are up to date");
         ctx.out

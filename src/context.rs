@@ -9,13 +9,15 @@ use serde_json::Value;
 use crate::options::CliArgs;
 use crate::output::Reporter;
 use crate::packages::PackageManager;
+use crate::programs::Programs;
 use crate::system::{self, Platform};
 
-/// Everything a step needs: the options, the platform, output, and network access.
+/// Everything a step needs: the options, the platform, output, programs, and network access.
 pub struct Context {
     pub args: CliArgs,
     pub platform: Platform,
     pub out: Reporter,
+    pub programs: Programs,
     /// `None` on Windows.
     pub package_manager: Option<PackageManager>,
     http: ureq::Agent,
@@ -24,7 +26,7 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn new(args: CliArgs, platform: Platform, out: Reporter) -> Self {
+    pub fn new(args: CliArgs, platform: Platform, out: Reporter, programs: Programs) -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(600)))
             .user_agent(concat!("devsetup/", env!("CARGO_PKG_VERSION")))
@@ -34,6 +36,7 @@ impl Context {
             args,
             platform,
             out,
+            programs,
             package_manager,
             http: config.into(),
             apt_refreshed: false,

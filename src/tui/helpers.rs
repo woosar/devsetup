@@ -10,8 +10,9 @@ use ratatui::crossterm::event::{self, Event as TerminalEvent, KeyEvent, KeyEvent
 
 use crate::options::CliArgs;
 use crate::output::{self, Event};
-use crate::programs;
+use crate::programs::Programs;
 use crate::runner::{self, Outcome};
+use crate::system::Platform;
 use crate::tui::data_structures::{App, AppEvent, Suspend, TuiArgs};
 use crate::tui::views;
 
@@ -219,7 +220,11 @@ fn quoted(word: &str) -> String {
 }
 
 fn windows_terminal() -> Option<String> {
-    programs::find_program("wt").map(|path| path.display().to_string())
+    let mut programs = Programs::new();
+    if let Ok(platform) = Platform::detect() {
+        programs.refresh_path(&platform);
+    }
+    programs.find("wt").map(|path| path.display().to_string())
 }
 
 fn schedule_restart() -> Result<()> {

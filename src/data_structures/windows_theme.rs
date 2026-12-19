@@ -8,7 +8,7 @@ use crate::context::Context;
 use crate::options::palette::Palette;
 use crate::output::Status;
 use crate::packages::PackageManager;
-use crate::programs;
+use crate::programs::Programs;
 use crate::system;
 
 const WT_TOOL: &str = "Windows Terminal theme";
@@ -37,7 +37,7 @@ const WT_NAMES: [&str; 8] = [
 /// font; Windows 11 has it inbox, where winget reports it installed.
 pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
     let winget = PackageManager::Winget;
-    if winget.is_installed(WT_WINGET_ID) {
+    if winget.is_installed(&ctx.programs, WT_WINGET_ID) {
         ctx.out.ok("Windows Terminal is installed.");
         ctx.out.record(
             WT_APP_TOOL,
@@ -53,7 +53,7 @@ pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
         ctx.out.record(WT_APP_TOOL, Status::WouldInstall, "", "");
         return Ok(());
     }
-    winget.install(WT_WINGET_ID, &ctx.out)?;
+    winget.install(&ctx.programs, WT_WINGET_ID, &ctx.out)?;
     ctx.out.ok("Windows Terminal installed.");
     ctx.out.record(WT_APP_TOOL, Status::Installed, "", "");
     Ok(())
@@ -66,7 +66,7 @@ pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
 pub fn windows_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     let base = local_app_data(ctx);
     let mut files = wt_settings_files(&base);
-    if files.is_empty() && PackageManager::Winget.is_installed(WT_WINGET_ID) {
+    if files.is_empty() && PackageManager::Winget.is_installed(&ctx.programs, WT_WINGET_ID) {
         files.push(
             base.join("Packages")
                 .join(WT_PACKAGES[0])
@@ -78,7 +78,7 @@ pub fn windows_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
 
 /// The same from inside WSL: the Windows user's settings files, reached through `/mnt/c`.
 pub fn windows_terminal_from_wsl(ctx: &mut Context, palette: &Palette) -> Result<()> {
-    let Some(base) = wsl_local_app_data() else {
+    let Some(base) = wsl_local_app_data(&ctx.programs) else {
         ctx.out.warn("cannot locate the Windows %LOCALAPPDATA% from WSL; run devsetup on Windows to theme Windows Terminal");
         ctx.out
             .record(WT_TOOL, Status::Skipped, "", "Windows profile not found");
@@ -121,20 +121,23 @@ fn local_app_data(ctx: &Context) -> PathBuf {
 }
 
 /// `%LOCALAPPDATA%` of the Windows user as a WSL path. The Windows folders are not on the
-/// search PATH under WSL (see `refresh_path`), so cmd.exe is called by its full path.
-fn wsl_local_app_data() -> Option<PathBuf> {
-    let windows = programs::capture(
-        "/mnt/c/Windows/System32/cmd.exe",
-        &["/d", "/c", "echo %LOCALAPPDATA%"],
-    )
-    .filter(|run| run.success())?;
+/// search PATH under WSL (see `Programs::refresh_path`), so cmd.exe is called by its full path.
+fn wsl_local_app_data(programs: &Programs) -> Option<PathBuf> {
+    let windows = programs
+        .capture(
+            "/mnt/c/Windows/System32/cmd.exe",
+            &["/d", "/c", "echo %LOCALAPPDATA%"],
+        )
+        .filter(|run| run.success())?;
     let windows = windows
         .stdout
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.contains('%'))?
         .to_string();
-    let linux = programs::capture("wslpath", &["-u", &windows]).filter(|run| run.success())?;
+    let linux = programs
+        .capture("wslpath", &["-u", &windows])
+        .filter(|run| run.success())?;
     Some(PathBuf::from(linux.stdout.trim())).filter(|path| path.is_dir())
 }
 
@@ -325,9 +328,9 @@ fn set_profile_schemes(root: &mut Map<String, Value>, name: &str) -> Result<()> 
 /// HKCU\Console and per-program overrides in its subkeys.
 pub fn console_colors(ctx: &mut Context, palette: &Palette) -> Result<()> {
     let wanted = palette.console_table();
-    let stale: Vec<String> = console_keys()
+    let stale: Vec<String> = console_keys(&ctx.programs)
         .into_iter()
-        .filter(|key| color_table(key) != wanted)
+        .filter(|key| color_table(&ctx.programs, key) != wanted)
         .collect();
     if stale.is_empty() {
         ctx.out
@@ -345,7 +348,7 @@ pub fn console_colors(ctx: &mut Context, palette: &Palette) -> Result<()> {
     }
     backup_console(ctx)?;
     for key in &stale {
-        write_color_table(key, &wanted)?;
+        write_color_table(&ctx.programs, key, &wanted)?;
     }
     ctx.out
         .ok(&format!("console colors set in {} key(s)", stale.len()));
@@ -355,8 +358,9 @@ pub fn console_colors(ctx: &mut Context, palette: &Palette) -> Result<()> {
 }
 
 /// HKCU\Console plus each subkey that overrides the colour table.
-fn console_keys() -> Vec<String> {
-    let listing = programs::capture("reg", &["query", CONSOLE_KEY])
+fn console_keys(programs: &Programs) -> Vec<String> {
+    let listing = programs
+        .capture("reg", &["query", CONSOLE_KEY])
         .map(|run| run.stdout)
         .unwrap_or_default();
     let subkeys = listing
@@ -364,15 +368,17 @@ fn console_keys() -> Vec<String> {
         .map(str::trim)
         .filter(|line| line.starts_with(r"HKEY_CURRENT_USER\Console\"))
         .map(str::to_string);
-    let overriding = subkeys.filter(|key| !color_table(key).iter().all(|value| *value == 0));
+    let overriding =
+        subkeys.filter(|key| !color_table(programs, key).iter().all(|value| *value == 0));
     std::iter::once(CONSOLE_KEY.to_string())
         .chain(overriding)
         .collect()
 }
 
 /// The key's 16 ColorTable values; missing ones read as 0.
-fn color_table(key: &str) -> [u32; 16] {
-    let listing = programs::capture("reg", &["query", key])
+fn color_table(programs: &Programs, key: &str) -> [u32; 16] {
+    let listing = programs
+        .capture("reg", &["query", key])
         .map(|run| run.stdout)
         .unwrap_or_default();
     let mut table = [0u32; 16];
@@ -396,25 +402,26 @@ fn parse_color_value(line: &str) -> Option<(usize, u32)> {
     Some((index, u32::from_str_radix(value, 16).ok()?))
 }
 
-fn write_color_table(key: &str, table: &[u32; 16]) -> Result<()> {
+fn write_color_table(programs: &Programs, key: &str, table: &[u32; 16]) -> Result<()> {
     for (index, value) in table.iter().enumerate() {
         let name = format!("{COLOR_TABLE}{index:02}");
-        programs::capture(
-            "reg",
-            &[
-                "add",
-                key,
-                "/v",
-                &name,
-                "/t",
-                "REG_DWORD",
-                "/d",
-                &value.to_string(),
-                "/f",
-            ],
-        )
-        .filter(|run| run.success())
-        .with_context(|| format!("reg add {key} {name} failed"))?;
+        programs
+            .capture(
+                "reg",
+                &[
+                    "add",
+                    key,
+                    "/v",
+                    &name,
+                    "/t",
+                    "REG_DWORD",
+                    "/d",
+                    &value.to_string(),
+                    "/f",
+                ],
+            )
+            .filter(|run| run.success())
+            .with_context(|| format!("reg add {key} {name} failed"))?;
     }
     Ok(())
 }
@@ -428,7 +435,8 @@ fn backup_console(ctx: &Context) -> Result<()> {
         fs::create_dir_all(parent)?;
     }
     let path_text = path.display().to_string();
-    programs::capture("reg", &["export", CONSOLE_KEY, &path_text, "/y"])
+    ctx.programs
+        .capture("reg", &["export", CONSOLE_KEY, &path_text, "/y"])
         .filter(|run| run.success())
         .context("reg export HKCU\\Console failed")?;
     ctx.out.info(&format!(

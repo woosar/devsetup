@@ -3,7 +3,6 @@ use anyhow::{Result, anyhow};
 use crate::context::Context;
 use crate::output::Status;
 use crate::packages::PackageManager;
-use crate::programs::{busy_programs, find_program, refresh_path, tool_version};
 use crate::system::install_root;
 
 impl Context {
@@ -20,7 +19,7 @@ impl Context {
             .ok_or_else(|| anyhow!("no package manager on this platform"))?;
         self.out
             .phase(&format!("A) Checking whether {tool} is installed"));
-        let found = find_program(program);
+        let found = self.programs.find(program);
 
         let Some(location) = found else {
             self.out.info(&format!("{program} was not found on PATH."));
@@ -33,10 +32,13 @@ impl Context {
                 return Ok(());
             }
             self.ensure_package_lists()?;
-            manager.install(package, &self.out)?;
-            refresh_path(&self.platform);
-            let version = tool_version(program, version_args).unwrap_or_default();
-            if find_program(program).is_none() {
+            manager.install(&self.programs, package, &self.out)?;
+            self.programs.refresh_path(&self.platform);
+            let version = self
+                .programs
+                .tool_version(program, version_args)
+                .unwrap_or_default();
+            if self.programs.find(program).is_none() {
                 self.out.warn(&format!(
                     "{tool} installed, but not yet visible on PATH. Open a new terminal."
                 ));
@@ -49,7 +51,10 @@ impl Context {
             return Ok(());
         };
 
-        let current = tool_version(program, version_args).unwrap_or_else(|| "unknown".into());
+        let current = self
+            .programs
+            .tool_version(program, version_args)
+            .unwrap_or_else(|| "unknown".into());
         self.out
             .ok(&format!("{tool} {current} found at {}", location.display()));
         if self.args.skip_updates {
@@ -60,7 +65,7 @@ impl Context {
 
         self.out
             .phase(&format!("B) Checking for a newer {tool} release"));
-        if !manager.is_installed(package) {
+        if !manager.is_installed(&self.programs, package) {
             self.out.warn(&format!(
                 "This {tool} was not installed by {} — leaving it alone to avoid a second copy.",
                 manager.name()
@@ -76,13 +81,13 @@ impl Context {
         if manager != PackageManager::Winget && !self.dry_run() {
             self.ensure_package_lists()?;
         }
-        if !manager.upgrade_available(package, &self.out) {
+        if !manager.upgrade_available(&self.programs, package, &self.out) {
             self.out.ok(&format!("{tool} is up to date ({current})."));
             self.out.record(tool, Status::UpToDate, &current, "");
             return Ok(());
         }
         let latest = manager
-            .available_version(package)
+            .available_version(&self.programs, package)
             .unwrap_or_else(|| "newer version".into());
         self.out
             .info(&format!("Update available: {current} -> {latest}"));
@@ -105,7 +110,7 @@ impl Context {
         }
         let busy = if manager == PackageManager::Winget {
             install_root(&location)
-                .map(|root| busy_programs(&root))
+                .map(|root| self.programs.busy_programs(&root))
                 .unwrap_or_default()
         } else {
             String::new()
@@ -135,9 +140,12 @@ impl Context {
             );
             return Ok(());
         }
-        manager.upgrade(package, &self.out)?;
-        refresh_path(&self.platform);
-        let new = tool_version(program, version_args).unwrap_or_else(|| latest.clone());
+        manager.upgrade(&self.programs, package, &self.out)?;
+        self.programs.refresh_path(&self.platform);
+        let new = self
+            .programs
+            .tool_version(program, version_args)
+            .unwrap_or_else(|| latest.clone());
         self.out.ok(&format!("{tool} updated: {current} -> {new}"));
         self.out
             .record(tool, Status::Updated, &new, &format!("was {current}"));
@@ -163,7 +171,7 @@ impl Context {
         let missing: Vec<&str> = wanted
             .iter()
             .copied()
-            .filter(|package| !manager.is_installed(package))
+            .filter(|package| !manager.is_installed(&self.programs, package))
             .collect();
         if missing.is_empty() {
             return Ok(());
@@ -182,7 +190,7 @@ impl Context {
         }
         self.ensure_package_lists()?;
         for package in missing {
-            manager.install(package, &self.out)?;
+            manager.install(&self.programs, package, &self.out)?;
         }
         Ok(())
     }
@@ -193,7 +201,7 @@ impl Context {
             return Ok(());
         }
         if let Some(manager) = self.package_manager {
-            manager.refresh(&self.out)?;
+            manager.refresh(&self.programs, &self.out)?;
         }
         self.apt_refreshed = true;
         Ok(())

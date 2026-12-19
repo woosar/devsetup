@@ -7,7 +7,7 @@ use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
 use crate::packages::PackageManager;
-use crate::programs;
+use crate::programs::Programs;
 use crate::system::{self, Platform};
 
 const WINGET_ID: &str = "Google.Protobuf";
@@ -58,8 +58,8 @@ impl Step for ProtobufStep {
 /// Windows: puts the folder of the installed protoc into the user PATH unless the registry
 /// PATH already has it. Nothing to do when there is no protoc (e.g. a dry run before install).
 fn persist_windows_path(ctx: &mut Context) -> Result<()> {
-    programs::refresh_path(&ctx.platform);
-    let Some(dir) = windows_protoc()
+    ctx.programs.refresh_path(&ctx.platform);
+    let Some(dir) = windows_protoc(&ctx.programs)
         .as_deref()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
@@ -83,8 +83,8 @@ fn persist_windows_path(ctx: &mut Context) -> Result<()> {
 
 /// The protoc a new terminal should run: the one on the search PATH, else where winget puts
 /// it -- the Links folder of a portable install, or the package folder itself.
-fn windows_protoc() -> Option<PathBuf> {
-    if let Some(found) = programs::find_program("protoc") {
+fn windows_protoc(programs: &Programs) -> Option<PathBuf> {
+    if let Some(found) = programs.find("protoc") {
         return Some(found);
     }
     let roots: Vec<PathBuf> = [
@@ -111,8 +111,8 @@ fn windows_protoc() -> Option<PathBuf> {
     links.chain(packages).find(|path| path.is_file())
 }
 
-fn protoc_version() -> Option<String> {
-    programs::tool_version("protoc", &["--version"])
+fn protoc_version(programs: &Programs) -> Option<String> {
+    programs.tool_version("protoc", &["--version"])
 }
 
 /// Reports whether `version` meets the minimum; `None` when it cannot be parsed. Before an
@@ -155,8 +155,8 @@ fn finish(ctx: &mut Context, before: Option<&str>) {
         // Before checking, so a portable install whose folder winget left off PATH still counts.
         let _ = persist_windows_path(ctx);
     }
-    programs::refresh_path(&ctx.platform);
-    let Some(new) = protoc_version() else {
+    ctx.programs.refresh_path(&ctx.platform);
+    let Some(new) = protoc_version(&ctx.programs) else {
         ctx.out.warn(
             "protobuf installed, but protoc is not yet visible on PATH. Open a new terminal.",
         );
@@ -170,7 +170,9 @@ fn finish(ctx: &mut Context, before: Option<&str>) {
     };
     if check_minimum(ctx, &new, true) == Some(false) {
         // Almost always an older copy that still comes first on PATH.
-        let location = programs::find_program("protoc")
+        let location = ctx
+            .programs
+            .find("protoc")
             .map(|path| path.display().to_string())
             .unwrap_or_default();
         ctx.out.fail(&format!(
@@ -203,7 +205,7 @@ fn finish(ctx: &mut Context, before: Option<&str>) {
 fn run_windows(ctx: &mut Context) -> Result<()> {
     let winget = PackageManager::Winget;
     ctx.out.phase("A) Checking whether protoc is installed");
-    let Some(location) = programs::find_program("protoc") else {
+    let Some(location) = ctx.programs.find("protoc") else {
         ctx.out.info("protoc was not found on PATH.");
         ctx.out.phase("B) Installing protobuf via winget");
         if ctx.dry_run() {
@@ -212,16 +214,16 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             ctx.out.record("Protobuf", Status::WouldInstall, "", "");
             return Ok(());
         }
-        winget.install(WINGET_ID, &ctx.out)?;
+        winget.install(&ctx.programs, WINGET_ID, &ctx.out)?;
         finish(ctx, None);
         return Ok(());
     };
 
-    let current = protoc_version().unwrap_or_else(|| "unknown".into());
+    let current = protoc_version(&ctx.programs).unwrap_or_else(|| "unknown".into());
     ctx.out
         .ok(&format!("protoc {current} found at {}", location.display()));
     let meets = check_minimum(ctx, &current, false);
-    let managed = winget.is_installed(WINGET_ID);
+    let managed = winget.is_installed(&ctx.programs, WINGET_ID);
     if !managed {
         // A winget install would not replace a hand-placed protoc; PATH order picks the winner.
         ctx.out.warn(&format!(
@@ -239,7 +241,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
     }
 
     ctx.out.phase("B) Checking for a newer protobuf release");
-    let upgrade = managed && winget.upgrade_available(WINGET_ID, &ctx.out);
+    let upgrade = managed && winget.upgrade_available(&ctx.programs, WINGET_ID, &ctx.out);
     if meets == Some(false) {
         ctx.out.info(&format!(
             "Action required: protoc must reach {}.",
@@ -251,7 +253,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
         return Ok(());
     } else {
         let latest = winget
-            .available_version(WINGET_ID)
+            .available_version(&ctx.programs, WINGET_ID)
             .unwrap_or_else(|| "newer version".into());
         ctx.out
             .info(&format!("Update available: {current} -> {latest}"));
@@ -271,9 +273,9 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
         return Ok(());
     }
     if managed {
-        winget.upgrade(WINGET_ID, &ctx.out)?
+        winget.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?
     } else {
-        winget.install(WINGET_ID, &ctx.out)?
+        winget.install(&ctx.programs, WINGET_ID, &ctx.out)?
     }
     finish(ctx, Some(&current));
     Ok(())
@@ -282,8 +284,8 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
 fn run_linux(ctx: &mut Context) -> Result<()> {
     let local_bin = ctx.platform.home.join(".local/bin");
     ctx.out.phase("A) Checking whether protoc is installed");
-    let found = programs::find_program("protoc");
-    let current = found.as_ref().and_then(|_| protoc_version());
+    let found = ctx.programs.find("protoc");
+    let current = found.as_ref().and_then(|_| protoc_version(&ctx.programs));
     if let (Some(location), Some(version)) = (&found, &current) {
         ctx.out
             .ok(&format!("protoc {version} found at {}", location.display()));

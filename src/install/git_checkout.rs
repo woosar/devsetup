@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::output::Status;
-use crate::programs::{CommandOutput, capture, run_logged};
+use crate::programs::{CommandOutput, Programs};
 
 impl Context {
     /// Clones a git repository, or fast-forwards an existing clone to its upstream.
@@ -26,37 +26,45 @@ impl Context {
                 self.out.record(tool, Status::WouldInstall, "", "");
                 return Ok(());
             }
-            let run = run_logged(&self.out, "git", &["clone", "--depth=1", url, &dir_text])?;
+            let run = self.programs.run_logged(
+                &self.out,
+                "git",
+                &["clone", "--depth=1", url, &dir_text],
+            )?;
             if !run.success() {
                 bail!("git clone of {url} failed with exit code {}", run.code);
             }
-            let head = git_head(dir);
+            let head = git_head(&self.programs, dir);
             self.out
                 .ok(&format!("{tool} cloned into {}", dir.display()));
             self.out.record(tool, Status::Installed, &head, "");
             return Ok(());
         }
 
-        let head = git_head(dir);
+        let head = git_head(&self.programs, dir);
         self.out
             .ok(&format!("{tool} found at {} ({head})", dir.display()));
         if self.args.skip_updates {
             self.out.record(tool, Status::Skipped, &head, "");
             return Ok(());
         }
-        let fetch = capture("git", &["-C", &dir_text, "fetch", "--quiet"]);
+        let fetch = self
+            .programs
+            .capture("git", &["-C", &dir_text, "fetch", "--quiet"]);
         if !fetch.as_ref().is_some_and(CommandOutput::success) {
             self.out.warn("git fetch failed; cannot check for updates");
             self.out
                 .record(tool, Status::Skipped, &head, "fetch failed");
             return Ok(());
         }
-        let behind = capture(
-            "git",
-            &["-C", &dir_text, "rev-list", "--count", "HEAD..@{u}"],
-        )
-        .and_then(|run| run.stdout.trim().parse::<u64>().ok())
-        .unwrap_or(0);
+        let behind = self
+            .programs
+            .capture(
+                "git",
+                &["-C", &dir_text, "rev-list", "--count", "HEAD..@{u}"],
+            )
+            .and_then(|run| run.stdout.trim().parse::<u64>().ok())
+            .unwrap_or(0);
         if behind == 0 {
             self.out.ok(&format!("{tool} is up to date ({head})."));
             self.out.record(tool, Status::UpToDate, &head, "");
@@ -74,7 +82,7 @@ impl Context {
             );
             return Ok(());
         }
-        let pull = run_logged(
+        let pull = self.programs.run_logged(
             &self.out,
             "git",
             &["-C", &dir_text, "pull", "--ff-only", "--quiet"],
@@ -86,7 +94,7 @@ impl Context {
                 .record(tool, Status::Skipped, &head, "pull --ff-only failed");
             return Ok(());
         }
-        let new = git_head(dir);
+        let new = git_head(&self.programs, dir);
         self.out.ok(&format!("{tool} updated: {head} -> {new}"));
         self.out
             .record(tool, Status::Updated, &new, &format!("was {head}"));
@@ -94,11 +102,12 @@ impl Context {
     }
 }
 
-fn git_head(dir: &Path) -> String {
-    capture(
-        "git",
-        &["-C", &dir.to_string_lossy(), "rev-parse", "--short", "HEAD"],
-    )
-    .map(|run| run.stdout.trim().to_string())
-    .unwrap_or_default()
+fn git_head(programs: &Programs, dir: &Path) -> String {
+    programs
+        .capture(
+            "git",
+            &["-C", &dir.to_string_lossy(), "rev-parse", "--short", "HEAD"],
+        )
+        .map(|run| run.stdout.trim().to_string())
+        .unwrap_or_default()
 }

@@ -4,7 +4,7 @@ use crate::context::Context;
 use crate::data_structures::Step;
 use crate::options::CliArgs;
 use crate::output::Reporter;
-use crate::programs::{is_root, refresh_path, set_extra_env};
+use crate::programs::Programs;
 use crate::runner::refused::Refused;
 use crate::runner::steps::all_steps;
 use crate::system::Platform;
@@ -30,20 +30,21 @@ pub fn select<'a>(args: &CliArgs, steps: &'a [Box<dyn Step>]) -> Vec<&'a dyn Ste
 
 pub fn prepare(args: CliArgs) -> Result<Prepared> {
     let platform = Platform::detect().map_err(|err| Refused(format!("{err:#}")))?;
-    if platform.is_linux() && is_root() && std::env::var_os("SUDO_USER").is_some() {
+    let mut programs = Programs::new();
+    if platform.is_linux() && programs.is_root() && std::env::var_os("SUDO_USER").is_some() {
         bail!(Refused(format!(
             "do not run devsetup with sudo.\nIt installs most tools into your home directory and calls sudo itself where root is needed.\nRun it again as your normal user: devsetup {}",
             std::env::args().skip(1).collect::<Vec<_>>().join(" ")
         )));
     }
 
-    set_extra_env("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0");
-    set_extra_env("DOTNET_CLI_TELEMETRY_OPTOUT", "1");
+    programs.set_env("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0");
+    programs.set_env("DOTNET_CLI_TELEMETRY_OPTOUT", "1");
     if platform.is_windows() {
         // wsl.exe writes UTF-16 unless told otherwise.
-        set_extra_env("WSL_UTF8", "1");
+        programs.set_env("WSL_UTF8", "1");
     }
-    refresh_path(&platform);
+    programs.refresh_path(&platform);
 
     let steps: Vec<Box<dyn Step>> = all_steps()
         .into_iter()
@@ -72,7 +73,7 @@ pub fn prepare(args: CliArgs) -> Result<Prepared> {
         }
     }
     Ok(Prepared {
-        ctx: Context::new(args, platform, Reporter::new()),
+        ctx: Context::new(args, platform, Reporter::new(), programs),
         steps,
     })
 }

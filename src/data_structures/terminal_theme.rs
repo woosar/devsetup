@@ -7,7 +7,7 @@ use crate::context::Context;
 use crate::data_structures::windows_theme;
 use crate::options::palette::{ANSI_NAMES, Palette, rgb};
 use crate::output::Status;
-use crate::programs;
+use crate::programs::Programs;
 use crate::system;
 
 /// A terminal emulator devsetup knows how to theme on Linux.
@@ -407,11 +407,13 @@ fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
 const GNOME_PROFILES: &str = "/org/gnome/terminal/legacy/profiles:";
 
 fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
-    let default = programs::capture(
-        "gsettings",
-        &["get", "org.gnome.Terminal.ProfilesList", "default"],
-    )
-    .filter(|run| run.success());
+    let default = ctx
+        .programs
+        .capture(
+            "gsettings",
+            &["get", "org.gnome.Terminal.ProfilesList", "default"],
+        )
+        .filter(|run| run.success());
     let Some(uuid) = default
         .map(|run| run.stdout.trim().trim_matches('\'').to_string())
         .filter(|uuid| !uuid.is_empty())
@@ -429,7 +431,7 @@ fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     let base = format!("{GNOME_PROFILES}/:{uuid}/");
     let stale: Vec<(String, String)> = gnome_settings(palette)
         .into_iter()
-        .filter(|(key, value)| dconf_read(&base, key) != *value)
+        .filter(|(key, value)| dconf_read(&ctx.programs, &base, key) != *value)
         .collect();
     if stale.is_empty() {
         ctx.out.ok(&format!(
@@ -449,7 +451,8 @@ fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     }
     backup_dconf(ctx, &base)?;
     for (key, value) in &stale {
-        programs::capture("dconf", &["write", &format!("{base}{key}"), value])
+        ctx.programs
+            .capture("dconf", &["write", &format!("{base}{key}"), value])
             .filter(|run| run.success())
             .with_context(|| format!("dconf write {key} failed"))?;
     }
@@ -489,14 +492,17 @@ fn gnome_settings(palette: &Palette) -> Vec<(String, String)> {
     .collect()
 }
 
-fn dconf_read(base: &str, key: &str) -> String {
-    programs::capture("dconf", &["read", &format!("{base}{key}")])
+fn dconf_read(programs: &Programs, base: &str, key: &str) -> String {
+    programs
+        .capture("dconf", &["read", &format!("{base}{key}")])
         .map(|run| run.stdout.trim().to_string())
         .unwrap_or_default()
 }
 
 fn backup_dconf(ctx: &Context, base: &str) -> Result<()> {
-    let dump = programs::capture("dconf", &["dump", base])
+    let dump = ctx
+        .programs
+        .capture("dconf", &["dump", base])
         .filter(|run| run.success())
         .context("dconf dump failed")?;
     let path = ctx.platform.home.join(format!(

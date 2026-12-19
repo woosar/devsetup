@@ -7,7 +7,7 @@ use crate::context::Context;
 use crate::data_structures::Step;
 use crate::options::THEME_SLUGS;
 use crate::output::Status;
-use crate::programs;
+use crate::programs::Programs;
 use crate::system::{self, Platform};
 
 const OH_MY_POSH_ID: &str = "JanDeDobbeleer.OhMyPosh";
@@ -51,7 +51,7 @@ impl Step for PromptStep {
         ctx.out.phase(&format!("{MODULE} module"));
         let shells: Vec<&str> = ["powershell", "pwsh"]
             .into_iter()
-            .filter(|shell| programs::find_program(shell).is_some())
+            .filter(|shell| ctx.programs.find(shell).is_some())
             .collect();
         for shell in &shells {
             terminal_icons(ctx, shell)?;
@@ -62,7 +62,7 @@ impl Step for PromptStep {
 
         ctx.out.phase("PowerShell profile");
         for shell in &shells {
-            let Some(path) = profile_path(shell) else {
+            let Some(path) = profile_path(&ctx.programs, shell) else {
                 ctx.out
                     .warn(&format!("could not determine the {shell} profile path"));
                 continue;
@@ -80,18 +80,19 @@ fn profile() -> String {
     PROFILE.replace(THEMES_MARK, &themes)
 }
 
-fn powershell(shell: &str, script: &str) -> Option<String> {
-    programs::capture(
-        shell,
-        &["-NoProfile", "-NonInteractive", "-Command", script],
-    )
-    .filter(|run| run.success())
-    .map(|run| run.stdout.trim().to_string())
+fn powershell(programs: &Programs, shell: &str, script: &str) -> Option<String> {
+    programs
+        .capture(
+            shell,
+            &["-NoProfile", "-NonInteractive", "-Command", script],
+        )
+        .filter(|run| run.success())
+        .map(|run| run.stdout.trim().to_string())
 }
 
 /// `$PROFILE` as the shell resolves it (Documents may be redirected to OneDrive).
-fn profile_path(shell: &str) -> Option<PathBuf> {
-    powershell(shell, "$PROFILE")
+fn profile_path(programs: &Programs, shell: &str) -> Option<PathBuf> {
+    powershell(programs, shell, "$PROFILE")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
 }
@@ -99,6 +100,7 @@ fn profile_path(shell: &str) -> Option<PathBuf> {
 fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
     let tool = format!("{MODULE} ({shell})");
     let installed = powershell(
+        &ctx.programs,
         shell,
         &format!("$m = Get-Module -ListAvailable {MODULE} | Sort-Object Version -Descending | Select-Object -First 1; if ($m) {{ $m.Version.ToString() }}"),
     )
@@ -152,7 +154,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
         "Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null; \
          Install-Module {MODULE} -Scope CurrentUser -Force -AllowClobber"
     );
-    let run = programs::run_logged(
+    let run = ctx.programs.run_logged(
         &ctx.out,
         shell,
         &["-NoProfile", "-NonInteractive", "-Command", &script],
@@ -232,7 +234,7 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
             .record("Nerd Font", Status::WouldInstall, "", "Meslo");
         return Ok(());
     }
-    let run = programs::run_logged(
+    let run = ctx.programs.run_logged(
         &ctx.out,
         "oh-my-posh",
         &["font", "install", "meslo", "--headless"],

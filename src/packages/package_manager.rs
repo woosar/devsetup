@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use anyhow::{Result, bail};
 
 use crate::output::Reporter;
-use crate::programs::{self, CommandOutput};
+use crate::programs::{CommandOutput, Programs};
 use crate::system::{self, LinuxFamily, Platform};
 
 static WINGET_LIST_CACHE: Mutex<Vec<(String, CommandOutput)>> = Mutex::new(Vec::new());
@@ -39,34 +39,38 @@ impl PackageManager {
     }
 
     /// Whether this manager's database knows the package as installed.
-    pub fn is_installed(self, package: &str) -> bool {
+    pub fn is_installed(self, programs: &Programs, package: &str) -> bool {
         match self {
-            Self::Winget => winget_list(package).is_some_and(|run| run.code == 0),
-            Self::Apt => programs::capture("dpkg-query", &["-W", "-f=${Status}", package])
+            Self::Winget => winget_list(programs, package).is_some_and(|run| run.code == 0),
+            Self::Apt => programs
+                .capture("dpkg-query", &["-W", "-f=${Status}", package])
                 .is_some_and(|run| run.stdout.contains("install ok installed")),
-            Self::Pacman => {
-                programs::capture("pacman", &["-Q", package]).is_some_and(|run| run.code == 0)
-            }
+            Self::Pacman => programs
+                .capture("pacman", &["-Q", package])
+                .is_some_and(|run| run.code == 0),
         }
     }
 
-    pub fn installed_version(self, package: &str) -> Option<String> {
+    pub fn installed_version(self, programs: &Programs, package: &str) -> Option<String> {
         match self {
-            Self::Winget => winget_versions(package).0,
-            Self::Apt => programs::capture("dpkg-query", &["-W", "-f=${Version}", package])
+            Self::Winget => winget_versions(programs, package).0,
+            Self::Apt => programs
+                .capture("dpkg-query", &["-W", "-f=${Version}", package])
                 .filter(|run| run.code == 0)
                 .map(|run| run.stdout.trim().to_string()),
-            Self::Pacman => programs::capture("pacman", &["-Q", package])
+            Self::Pacman => programs
+                .capture("pacman", &["-Q", package])
                 .filter(|run| run.code == 0)
                 .and_then(|run| run.stdout.split_whitespace().nth(1).map(str::to_string)),
         }
     }
 
     /// The newest version the manager could install, if it reports one.
-    pub fn available_version(self, package: &str) -> Option<String> {
+    pub fn available_version(self, programs: &Programs, package: &str) -> Option<String> {
         match self {
-            Self::Winget => winget_versions(package).1,
-            Self::Apt => programs::capture("apt-cache", &["policy", package])?
+            Self::Winget => winget_versions(programs, package).1,
+            Self::Apt => programs
+                .capture("apt-cache", &["policy", package])?
                 .stdout
                 .lines()
                 .find_map(|line| {
@@ -75,7 +79,8 @@ impl PackageManager {
                         .map(|value| value.trim().to_string())
                 })
                 .filter(|candidate| candidate != "(none)"),
-            Self::Pacman => programs::capture("pacman", &["-Si", package])?
+            Self::Pacman => programs
+                .capture("pacman", &["-Si", package])?
                 .stdout
                 .lines()
                 .find_map(|line| {
@@ -86,14 +91,14 @@ impl PackageManager {
     }
 
     /// Whether an installed package has a newer version available.
-    pub fn upgrade_available(self, package: &str, out: &Reporter) -> bool {
+    pub fn upgrade_available(self, programs: &Programs, package: &str, out: &Reporter) -> bool {
         match self {
             // NEVER `winget upgrade --id <pkg>` here: with a package argument it performs the
             // upgrade instead of reporting one. `winget list` is read-only and shows an
             // "Available" column exactly when a newer version exists.
             Self::Winget => {
-                match winget_list(package) {
-                    Some(run) if run.code == 0 => winget_versions(package).1.is_some(),
+                match winget_list(programs, package) {
+                    Some(run) if run.code == 0 => winget_versions(programs, package).1.is_some(),
                     Some(run) if run.code == WINGET_NO_APP_FOUND => false,
                     Some(run) => {
                         out.warn(&format!("winget list returned unexpected code {} for {package}; assuming current", run.code));
@@ -104,31 +109,37 @@ impl PackageManager {
             }
             Self::Apt | Self::Pacman => {
                 let (Some(installed), Some(available)) = (
-                    self.installed_version(package),
-                    self.available_version(package),
+                    self.installed_version(programs, package),
+                    self.available_version(programs, package),
                 ) else {
                     return false;
                 };
                 if self == Self::Apt {
-                    programs::capture(
-                        "dpkg",
-                        &["--compare-versions", &available, "gt", &installed],
-                    )
-                    .is_some_and(|run| run.code == 0)
+                    programs
+                        .capture(
+                            "dpkg",
+                            &["--compare-versions", &available, "gt", &installed],
+                        )
+                        .is_some_and(|run| run.code == 0)
                 } else {
-                    programs::capture("vercmp", &[&available, &installed])
+                    programs
+                        .capture("vercmp", &[&available, &installed])
                         .is_some_and(|run| run.stdout.trim() == "1")
                 }
             }
         }
     }
 
-    pub fn install(self, package: &str, out: &Reporter) -> Result<()> {
+    pub fn install(self, programs: &Programs, package: &str, out: &Reporter) -> Result<()> {
         match self {
-            Self::Winget => run_winget(&["install", "--id", package], out),
-            Self::Apt => run_root(&["apt-get", "install", "-y", package], out),
+            Self::Winget => run_winget(programs, &["install", "--id", package], out),
+            Self::Apt => run_root(programs, &["apt-get", "install", "-y", package], out),
             // --needed keeps an already-current package untouched.
-            Self::Pacman => run_root(&["pacman", "-S", "--needed", "--noconfirm", package], out),
+            Self::Pacman => run_root(
+                programs,
+                &["pacman", "-S", "--needed", "--noconfirm", package],
+                out,
+            ),
         }
     }
 
@@ -136,23 +147,26 @@ impl PackageManager {
     /// Visual Studio workloads. Other managers have no installer arguments to pass.
     pub fn install_with_override(
         self,
+        programs: &Programs,
         package: &str,
         installer_args: &str,
         out: &Reporter,
     ) -> Result<()> {
         match self {
             Self::Winget => run_winget(
+                programs,
                 &["install", "--id", package, "--override", installer_args],
                 out,
             ),
-            Self::Apt | Self::Pacman => self.install(package, out),
+            Self::Apt | Self::Pacman => self.install(programs, package, out),
         }
     }
 
-    pub fn upgrade(self, package: &str, out: &Reporter) -> Result<()> {
+    pub fn upgrade(self, programs: &Programs, package: &str, out: &Reporter) -> Result<()> {
         match self {
-            Self::Winget => run_winget(&["upgrade", "--id", package], out),
+            Self::Winget => run_winget(programs, &["upgrade", "--id", package], out),
             Self::Apt => run_root(
+                programs,
                 &["apt-get", "install", "-y", "--only-upgrade", package],
                 out,
             ),
@@ -163,21 +177,21 @@ impl PackageManager {
     }
 
     /// Refreshes the package lists (`apt-get update`); a no-op elsewhere.
-    pub fn refresh(self, out: &Reporter) -> Result<()> {
+    pub fn refresh(self, programs: &Programs, out: &Reporter) -> Result<()> {
         match self {
-            Self::Apt => run_root(&["apt-get", "update"], out),
+            Self::Apt => run_root(programs, &["apt-get", "update"], out),
             Self::Winget | Self::Pacman => Ok(()),
         }
     }
 
     /// Full system upgrade (`apt-get upgrade` / `pacman -Syu`).
-    pub fn system_upgrade(self, out: &Reporter) -> Result<()> {
+    pub fn system_upgrade(self, programs: &Programs, out: &Reporter) -> Result<()> {
         match self {
             Self::Apt => {
-                run_root(&["apt-get", "update"], out)?;
-                run_root(&["apt-get", "upgrade", "-y"], out)
+                run_root(programs, &["apt-get", "update"], out)?;
+                run_root(programs, &["apt-get", "upgrade", "-y"], out)
             }
-            Self::Pacman => run_root(&["pacman", "-Syu", "--noconfirm"], out),
+            Self::Pacman => run_root(programs, &["pacman", "-Syu", "--noconfirm"], out),
             Self::Winget => bail!("not supported on Windows"),
         }
     }
@@ -205,8 +219,8 @@ fn winget_query<'a>(command: &'a str, package: &'a str) -> [&'a str; 6] {
 
 /// Best-effort parse of `winget list` for display: `(installed, available)`. Column
 /// positions come from the header, because package names contain spaces.
-fn winget_versions(package: &str) -> (Option<String>, Option<String>) {
-    let Some(run) = winget_list(package).filter(|run| run.code == 0) else {
+fn winget_versions(programs: &Programs, package: &str) -> (Option<String>, Option<String>) {
+    let Some(run) = winget_list(programs, package).filter(|run| run.code == 0) else {
         return (None, None);
     };
     let lines: Vec<String> = system::clean_lines(&run.stdout);
@@ -249,14 +263,14 @@ fn winget_versions(package: &str) -> (Option<String>, Option<String>) {
 
 /// `winget list` answers for one package, cached for the run: a single check otherwise asks
 /// winget several times, and every call takes about a second. Installs clear the cache.
-fn winget_list(package: &str) -> Option<CommandOutput> {
+fn winget_list(programs: &Programs, package: &str) -> Option<CommandOutput> {
     let mut cache = WINGET_LIST_CACHE
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
     if let Some((_, run)) = cache.iter().find(|(id, _)| id == package) {
         return Some(run.clone());
     }
-    let run = programs::capture("winget", &winget_query("list", package))?;
+    let run = programs.capture("winget", &winget_query("list", package))?;
     cache.push((package.to_string(), run.clone()));
     Some(run)
 }
@@ -268,7 +282,7 @@ fn forget_winget_list(package: &str) {
         .retain(|(id, _)| id != package);
 }
 
-fn run_winget(args: &[&str], out: &Reporter) -> Result<()> {
+fn run_winget(programs: &Programs, args: &[&str], out: &Reporter) -> Result<()> {
     if let Some(package) = args.get(2) {
         forget_winget_list(package);
     }
@@ -279,7 +293,7 @@ fn run_winget(args: &[&str], out: &Reporter) -> Result<()> {
         "--accept-source-agreements",
         "--disable-interactivity",
     ]);
-    let run = programs::run_logged(out, "winget", &full)?;
+    let run = programs.run_logged(out, "winget", &full)?;
     if run.code == 0 {
         return Ok(());
     }
@@ -298,14 +312,14 @@ fn run_winget(args: &[&str], out: &Reporter) -> Result<()> {
 
 /// Runs a package-manager command as root, with the terminal attached so sudo can ask
 /// for the password and the manager can show its progress.
-fn run_root(args: &[&str], out: &Reporter) -> Result<()> {
-    let (program, rest): (&str, Vec<&str>) = if programs::is_root() {
+fn run_root(programs: &Programs, args: &[&str], out: &Reporter) -> Result<()> {
+    let (program, rest): (&str, Vec<&str>) = if programs.is_root() {
         (args[0], args[1..].to_vec())
     } else {
         ("sudo", args.to_vec())
     };
     out.info(&format!("{program} {}", rest.join(" ")));
-    match programs::run_attached(program, &rest)? {
+    match programs.run_attached(program, &rest)? {
         CommandOutput { code: 0, .. } => Ok(()),
         CommandOutput { code, .. } => bail!("{} exited with code {code}", args[0]),
     }
