@@ -346,21 +346,17 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
         );
         return Ok(());
     }
-    let dir = system::temp_dir("protoc")?;
-    let archive = dir.join(&asset);
-    let result = (|| -> Result<()> {
-        ctx.download(&url, &archive)?;
-        let local = ctx.platform.home.join(".local");
-        let extracted = system::extract_zip(&archive, &local, |name| {
-            (name == "bin/protoc" || name.starts_with("include/")).then(|| PathBuf::from(name))
-        })?;
-        if extracted == 0 {
-            bail!("{asset} contained no protoc binary");
-        }
-        system::make_executable(&local_bin.join("protoc"))
-    })();
-    let _ = fs::remove_dir_all(&dir);
-    result?;
+    let dir = system::scratch_dir("protoc")?;
+    let archive = dir.path().join(&asset);
+    ctx.download(&url, &archive)?;
+    let local = ctx.platform.home.join(".local");
+    let extracted = system::extract_zip(&archive, &local, |name| {
+        (name == "bin/protoc" || name.starts_with("include/")).then(|| PathBuf::from(name))
+    })?;
+    if extracted == 0 {
+        bail!("{asset} contained no protoc binary");
+    }
+    system::make_executable(&local_bin.join("protoc"))?;
     ctx.out.ok(&format!(
         "installed protoc {latest} -> {}",
         local_bin.join("protoc").display()

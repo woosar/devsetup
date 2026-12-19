@@ -1,5 +1,3 @@
-use std::fs;
-
 use anyhow::{Result, bail};
 
 use crate::context::Context;
@@ -229,15 +227,13 @@ fn install_rustup(ctx: &mut Context) -> Result<()> {
     if ctx.platform.is_windows() {
         return ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out);
     }
-    let dir = system::temp_dir("rustup")?;
-    let script = dir.join("rustup-init.sh");
+    let dir = system::scratch_dir("rustup")?;
+    let script = dir.path().join("rustup-init.sh");
     ctx.download("https://sh.rustup.rs", &script)?;
     // PATH comes from the shell-config step (it sources ~/.cargo/env).
     let run = ctx
         .programs
-        .run_attached("sh", &[&script.to_string_lossy(), "-y", "--no-modify-path"]);
-    let _ = fs::remove_dir_all(&dir);
-    let run = run?;
+        .run_attached("sh", &[&script.to_string_lossy(), "-y", "--no-modify-path"])?;
     if !run.success() {
         bail!("rustup-init failed with exit code {}", run.code);
     }

@@ -1,5 +1,3 @@
-use std::fs;
-
 use anyhow::{Result, bail};
 
 use crate::context::Context;
@@ -133,17 +131,15 @@ fn run_installer(ctx: &Context) -> Result<()> {
         }
         return Ok(());
     }
-    let dir = system::temp_dir("uv")?;
-    let script = dir.join("install.sh");
+    let dir = system::scratch_dir("uv")?;
+    let script = dir.path().join("install.sh");
     ctx.download("https://astral.sh/uv/install.sh", &script)?;
     // PATH is handled by the shell-config step, so the installer must not edit rc files.
     let run = ctx.programs.run_attached_with_env(
         "sh",
         &[&script.to_string_lossy()],
         &[("UV_NO_MODIFY_PATH", "1")],
-    );
-    let _ = fs::remove_dir_all(&dir);
-    let run = run?;
+    )?;
     if !run.success() {
         bail!("the uv installer failed with exit code {}", run.code);
     }

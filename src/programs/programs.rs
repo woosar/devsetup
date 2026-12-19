@@ -398,12 +398,12 @@ mod tests {
 
     use super::*;
     use crate::output::{Event, OutputTarget};
-    use crate::system::temp_dir;
+    use crate::system::scratch_dir;
 
     #[test]
     fn finds_programs_only_in_its_own_search_path() {
-        let dir = temp_dir("find-test").unwrap();
-        let file = dir.join(if cfg!(windows) {
+        let dir = scratch_dir("find-test").unwrap();
+        let file = dir.path().join(if cfg!(windows) {
             "devsetup-probe.exe"
         } else {
             "devsetup-probe"
@@ -413,10 +413,8 @@ mod tests {
         let output = Arc::new(Output::new(OutputTarget::Console));
         let mut programs = Programs::new(output);
         assert_eq!(programs.find("devsetup-probe"), None);
-        programs.search_path = Some(dir.clone().into_os_string());
-        let found = programs.find("devsetup-probe");
-        let _ = fs::remove_dir_all(&dir);
-        assert_eq!(found, Some(file));
+        programs.search_path = Some(dir.path().into());
+        assert_eq!(programs.find("devsetup-probe"), Some(file));
     }
 
     #[test]

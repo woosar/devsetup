@@ -10,7 +10,7 @@ mod versions;
 pub use archives::{extract_tar_gz_entry, extract_zip};
 pub use checksums::{checksum_from_list, verify_sha256};
 pub use files::{
-    install_executable, install_root, make_executable, set_mode, system_owned, temp_dir,
+    install_executable, install_root, make_executable, scratch_dir, set_mode, system_owned,
 };
 pub use platform::{LinuxFamily, Platform};
 pub use text::{clean_lines, same_text};

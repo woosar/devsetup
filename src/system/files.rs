@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
+use tempfile::TempDir;
 
 /// Deletes a file about to be replaced. Opening it for writing is not enough: files from
 /// release archives are often read-only (e.g. mode 555 after a manual `unzip`), and only the
@@ -60,15 +60,13 @@ pub fn set_mode(_path: &Path, _mode: u32) -> Result<()> {
     Ok(())
 }
 
-/// A fresh scratch directory for downloads, removed by the caller via `remove_dir_all`.
-pub fn temp_dir(label: &str) -> Result<PathBuf> {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("devsetup-{label}-{}-{nanos}", std::process::id()));
-    fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    Ok(dir)
+/// A fresh scratch directory for downloads. It is removed when the returned value is dropped,
+/// so keep that value for as long as the files are needed.
+pub fn scratch_dir(label: &str) -> Result<TempDir> {
+    tempfile::Builder::new()
+        .prefix(&format!("devsetup-{label}-"))
+        .tempdir()
+        .context("cannot create a temporary directory")
 }
 
 /// The folder a winget package installed a program into: the exe's own folder, or its
@@ -91,4 +89,26 @@ pub fn system_owned(path: &Path) -> bool {
     path.starts_with("/usr/") && !path.starts_with("/usr/local/")
         || path.starts_with("/bin/")
         || path.starts_with("/sbin/")
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::bail;
+
+    use super::*;
+
+    #[test]
+    fn a_scratch_dir_is_gone_after_an_early_return_with_an_error() {
+        fn failing_install(seen: &mut PathBuf) -> Result<()> {
+            let dir = scratch_dir("files-test")?;
+            *seen = dir.path().to_path_buf();
+            fs::write(dir.path().join("install.sh"), "partial download")?;
+            assert!(seen.is_dir());
+            bail!("the download failed");
+        }
+
+        let mut seen = PathBuf::new();
+        assert!(failing_install(&mut seen).is_err());
+        assert!(seen.file_name().is_some() && !seen.exists());
+    }
 }

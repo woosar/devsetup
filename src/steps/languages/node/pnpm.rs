@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 
 use anyhow::{Result, bail};
@@ -115,16 +114,11 @@ fn run_pnpm_installer(ctx: &Context) -> Result<()> {
             ],
         )?
     } else {
-        let temp = system::temp_dir("pnpm")?;
-        let script = temp.join("install.sh");
-        let result = ctx
-            .download("https://get.pnpm.io/install.sh", &script)
-            .and_then(|()| {
-                ctx.programs
-                    .run_attached("sh", &[&script.to_string_lossy()])
-            });
-        let _ = fs::remove_dir_all(&temp);
-        result?
+        let dir = system::scratch_dir("pnpm")?;
+        let script = dir.path().join("install.sh");
+        ctx.download("https://get.pnpm.io/install.sh", &script)?;
+        ctx.programs
+            .run_attached("sh", &[&script.to_string_lossy()])?
     };
     if !run.success() {
         bail!("the pnpm installer failed with exit code {}", run.code);

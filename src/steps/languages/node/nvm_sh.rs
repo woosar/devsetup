@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
@@ -69,8 +68,8 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
                     &format!("-> {tag}"),
                 );
             } else {
-                let temp = system::temp_dir("nvm")?;
-                let script = temp.join("install.sh");
+                let temp = system::scratch_dir("nvm")?;
+                let script = temp.path().join("install.sh");
                 ctx.download(
                     &format!("https://raw.githubusercontent.com/nvm-sh/nvm/{tag}/install.sh"),
                     &script,
@@ -81,9 +80,7 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
                     "bash",
                     &[&script.to_string_lossy()],
                     &[("PROFILE", "/dev/null"), ("NVM_DIR", &dir_text)],
-                );
-                let _ = fs::remove_dir_all(&temp);
-                let run = run?;
+                )?;
                 if !run.success() {
                     bail!("the nvm install script failed with exit code {}", run.code);
                 }

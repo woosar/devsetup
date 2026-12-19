@@ -1,5 +1,3 @@
-use std::fs;
-
 use anyhow::{Context as _, Result, bail};
 
 use crate::context::Context;
@@ -168,16 +166,14 @@ fn install_args(ctx: &Context, channel: &Channel, version: Option<&str>) -> Vec<
 }
 
 fn run_dotnet_install(ctx: &Context, args: &[String]) -> Result<()> {
-    let dir = system::temp_dir("dotnet")?;
-    let script = dir.join("dotnet-install.sh");
+    let dir = system::scratch_dir("dotnet")?;
+    let script = dir.path().join("dotnet-install.sh");
     ctx.download("https://dot.net/v1/dotnet-install.sh", &script)?;
     let script = script.to_string_lossy().into_owned();
     let argv: Vec<&str> = std::iter::once(script.as_str())
         .chain(args.iter().map(String::as_str))
         .collect();
-    let run = ctx.programs.run_attached("bash", &argv);
-    let _ = fs::remove_dir_all(&dir);
-    let run = run?;
+    let run = ctx.programs.run_attached("bash", &argv)?;
     if !run.success() {
         bail!("dotnet-install.sh failed with exit code {}", run.code);
     }
