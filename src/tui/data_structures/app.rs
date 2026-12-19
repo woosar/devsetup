@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::output::{Event, Record};
-use crate::runner::{Outcome, StepInfo};
+use crate::runner::{CancelToken, Outcome, StepInfo};
 use crate::tui::data_structures::{
     AppEvent, OptionValue, Plan, Purpose, RunOptions, SPECS, ScanState, StepReport, Tone,
     run_options, step_report,
@@ -77,6 +77,7 @@ pub struct RunState {
     pub follow: bool,
     pub scroll: usize,
     pub whole_log: bool,
+    cancel: CancelToken,
     total: usize,
     started: Instant,
     ended: Option<Instant>,
@@ -425,7 +426,7 @@ impl App {
             KeyCode::Char('f') => run.follow = !run.follow,
             KeyCode::Tab => run.whole_log = !run.whole_log,
             KeyCode::Char('c') => {
-                crate::runner::cancel();
+                run.cancel.cancel();
                 self.message = Some("cancelling after the current step".into());
             }
             KeyCode::Char('q') => self.message = Some("a run is in progress — c cancels it".into()),
@@ -535,7 +536,8 @@ impl App {
         let Some((args, expected)) = self.queued.take() else {
             return;
         };
-        helpers::start_run(args, self.tx.clone());
+        let cancel = CancelToken::new();
+        helpers::start_run(args, cancel.clone(), self.tx.clone());
         self.run = Some(RunState {
             expected,
             reports: Vec::new(),
@@ -544,6 +546,7 @@ impl App {
             follow: true,
             scroll: 0,
             whole_log: false,
+            cancel,
             total: 0,
             started: Instant::now(),
             ended: None,

@@ -2,7 +2,7 @@ use anyhow::Result;
 
 use crate::options::CliArgs;
 use crate::runner::refused::Refused;
-use crate::runner::{Listing, Outcome, execute, listing};
+use crate::runner::{CancelToken, Listing, Outcome, execute, listing};
 
 /// The command-line entry: parses `args`, then lists or runs the steps on the console.
 pub fn run(args: Vec<String>) -> Result<i32> {
@@ -13,7 +13,7 @@ pub fn run(args: Vec<String>) -> Result<i32> {
     let result = if args.list {
         listing(args).map(print_listing)
     } else {
-        execute(args).map(print_log_path)
+        execute(args, &CancelToken::new()).map(print_log_path)
     };
     match result {
         Err(err) if err.downcast_ref::<Refused>().is_some() => {

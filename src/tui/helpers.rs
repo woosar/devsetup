@@ -11,7 +11,7 @@ use ratatui::crossterm::event::{self, Event as TerminalEvent, KeyEvent, KeyEvent
 use crate::options::CliArgs;
 use crate::output::{self, Event};
 use crate::programs::Programs;
-use crate::runner::{self, Outcome};
+use crate::runner::{self, CancelToken, Outcome};
 use crate::system::Platform;
 use crate::tui::data_structures::{App, AppEvent, Suspend, TuiArgs};
 use crate::tui::views;
@@ -105,19 +105,20 @@ pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender
         let events = tx.clone();
         let result = with_sink(
             move |event| drop(events.send(AppEvent::Scan { generation, event })),
-            || cli_args(scan_args).and_then(runner::execute),
+            || cli_args(scan_args).and_then(|args| runner::execute(args, &CancelToken::new())),
         );
         let _ = tx.send(AppEvent::Scanned { generation, result });
     });
 }
 
 /// Runs devsetup with `options` on a worker thread, reporting every line to the screen.
-pub fn start_run(options: Vec<String>, tx: Sender<AppEvent>) {
+/// `cancel` stops it before its next step.
+pub fn start_run(options: Vec<String>, cancel: CancelToken, tx: Sender<AppEvent>) {
     thread::spawn(move || {
         let events = tx.clone();
         let result = with_sink(
             move |event| drop(events.send(AppEvent::Run(event))),
-            || cli_args(options).and_then(runner::execute),
+            || cli_args(options).and_then(|args| runner::execute(args, &cancel)),
         );
         let _ = tx.send(AppEvent::RunDone(result));
     });
