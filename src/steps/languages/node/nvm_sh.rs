@@ -64,7 +64,7 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
 fn nvm_dir(ctx: &Context) -> PathBuf {
     std::env::var_os("NVM_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| ctx.platform.home.join(".nvm"))
+        .unwrap_or_else(|| ctx.platform.home().join(".nvm"))
 }
 
 fn is_nvm_installed(dir: &Path) -> bool {

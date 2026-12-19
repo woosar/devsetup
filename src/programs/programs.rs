@@ -198,7 +198,7 @@ impl Programs {
     /// added on every platform because first-time installers do not register them yet.
     pub fn refresh_path(&mut self, platform: &Platform) {
         let mut entries: Vec<PathBuf> = Vec::new();
-        let home = &platform.home;
+        let home = platform.home();
         if platform.is_windows() {
             // nvm-windows registers %NVM_HOME%;%NVM_SYMLINK% unexpanded, so adopt those first.
             for name in ["NVM_HOME", "NVM_SYMLINK"] {
@@ -241,7 +241,7 @@ impl Programs {
             entries.extend(
                 inherited
                     .into_iter()
-                    .filter(|dir| !(platform.is_wsl && dir.starts_with("/mnt/"))),
+                    .filter(|dir| !(platform.is_wsl() && dir.starts_with("/mnt/"))),
             );
         }
 

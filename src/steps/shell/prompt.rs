@@ -30,7 +30,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     ctx.out.phase("oh-my-posh theme");
     let theme = ctx
         .platform
-        .home
+        .home()
         .join(".config")
         .join("ohmyposh")
         .join("powerlevel10k_lean.omp.json");

@@ -281,7 +281,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
 }
 
 fn run_linux(ctx: &mut Context) -> Result<()> {
-    let local_bin = ctx.platform.home.join(".local/bin");
+    let local_bin = ctx.platform.home().join(".local/bin");
     ctx.out.phase("A) Checking whether protoc is installed");
     let found = ctx.programs.find("protoc");
     let current = found.as_ref().and_then(|_| protoc_version(&ctx.programs));
@@ -339,7 +339,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
         .phase(&format!("C) Installing protoc {latest} into ~/.local"));
     // Release candidates spell the version differently in asset names (v34.0-rc1 ships
     // protoc-34.0-rc-1-...), so pick the asset by its platform suffix.
-    let suffix = format!("-linux-{}.zip", ctx.platform.arch.protoc_name());
+    let suffix = format!("-linux-{}.zip", ctx.platform.arch().protoc_name());
     let asset = release["assets"]
         .as_array()
         .into_iter()
@@ -368,7 +368,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
     let dir = system::scratch_dir("protoc")?;
     let archive = dir.path().join(&asset);
     ctx.download(&url, &archive)?;
-    let local = ctx.platform.home.join(".local");
+    let local = ctx.platform.home().join(".local");
     let extracted = system::extract_zip(&archive, &local, |name| {
         (name == "bin/protoc" || name.starts_with("include/")).then(|| PathBuf::from(name))
     })?;

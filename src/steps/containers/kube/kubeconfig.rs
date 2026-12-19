@@ -116,7 +116,7 @@ contexts:
 "#;
 
 pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
-    let kube = ctx.platform.home.join(".kube");
+    let kube = ctx.platform.home().join(".kube");
     let config_d = kube.join("config.d");
     let config = kube.join("config");
     let mut created = Vec::new();
@@ -166,7 +166,7 @@ pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
                 .replace("{host}", host)
                 .replace("{namespace}", namespace)
                 .replace("{file}", &file.display().to_string())
-                .replace("{home}", &ctx.platform.home.display().to_string());
+                .replace("{home}", &ctx.platform.home().display().to_string());
             if write_generated(ctx, &file, &content, SCAFFOLD_MARKER)? {
                 created.push(format!("{name}.yaml"));
             }

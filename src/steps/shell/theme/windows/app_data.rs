@@ -6,7 +6,7 @@ use crate::programs::Programs;
 pub fn local_app_data(ctx: &Context) -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| ctx.platform.home.join(r"AppData\Local"))
+        .unwrap_or_else(|| ctx.platform.home().join(r"AppData\Local"))
 }
 
 /// `%LOCALAPPDATA%` of the Windows user as a WSL path. The Windows folders are not on the

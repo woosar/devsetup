@@ -106,7 +106,7 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
 }
 
 fn user_dir(ctx: &Context) -> PathBuf {
-    ctx.platform.home.join(".dotnet")
+    ctx.platform.home().join(".dotnet")
 }
 
 fn install(ctx: &mut Context, channel: &Channel, latest: Option<&Version>) -> Result<()> {

@@ -111,7 +111,7 @@ fn backup_dconf(ctx: &Context, base: &str) -> Result<()> {
         .capture("dconf", &["dump", base])
         .filter(|run| run.success())
         .context("dconf dump failed")?;
-    let path = ctx.platform.home.join(format!(
+    let path = ctx.platform.home().join(format!(
         ".local/share/devsetup/gnome-terminal-profile.bak-{}.dconf",
         system::utc_timestamp("%Y%m%d%H%M%S")
     ));

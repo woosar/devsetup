@@ -38,7 +38,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 
     let omz_dir = std::env::var_os("ZSH")
         .map(PathBuf::from)
-        .unwrap_or_else(|| ctx.platform.home.join(".oh-my-zsh"));
+        .unwrap_or_else(|| ctx.platform.home().join(".oh-my-zsh"));
     let custom_dir = std::env::var_os("ZSH_CUSTOM")
         .map(PathBuf::from)
         .unwrap_or_else(|| omz_dir.join("custom"));
@@ -61,7 +61,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         zshrc(ctx, &omz_dir)?;
     }
     ctx.out.phase("~/.p10k.zsh (prompt configuration)");
-    let p10k_path = ctx.platform.home.join(".p10k.zsh");
+    let p10k_path = ctx.platform.home().join(".p10k.zsh");
     ctx.ensure_file("p10k config", &p10k_path, P10K_CONFIG)?;
 
     ctx.out.phase("Nerd Font (prompt icons)");
@@ -149,7 +149,7 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
 }
 
 fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
-    let path = ctx.platform.home.join(".zshrc");
+    let path = ctx.platform.home().join(".zshrc");
     let existing = fs::read_to_string(&path).ok();
     let template = omz_dir.join("templates").join("zshrc.zsh-template");
     let original = match &existing {
@@ -289,7 +289,7 @@ fn set_theme(text: &mut String) -> bool {
 }
 
 fn nerd_font(ctx: &mut Context) -> Result<()> {
-    if ctx.platform.is_wsl {
+    if ctx.platform.is_wsl() {
         ctx.out.info("WSL: the terminal runs on Windows, which renders the font; the Windows prompt step installs it there.");
         return Ok(());
     }
@@ -310,7 +310,7 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
         return Ok(());
     }
 
-    let target = ctx.platform.home.join(".local/share/fonts/MesloNerdFont");
+    let target = ctx.platform.home().join(".local/share/fonts/MesloNerdFont");
     if ctx.dry_run() {
         ctx.out.act(&format!(
             "would install Meslo Nerd Font into {}",

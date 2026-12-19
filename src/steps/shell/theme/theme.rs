@@ -129,7 +129,7 @@ fn write_generated(ctx: &mut Context, tool: &str, path: &Path, content: &str) ->
 /// Omarchy themes every app from one palette; its own theme of the same name is the source
 /// of this one, so devsetup switches to it instead of editing the generated terminal files.
 fn omarchy(ctx: &mut Context, palette: &Palette) -> Result<()> {
-    let current = fs::read_to_string(ctx.platform.home.join(OMARCHY_CURRENT))
+    let current = fs::read_to_string(ctx.platform.home().join(OMARCHY_CURRENT))
         .unwrap_or_default()
         .trim()
         .to_string();

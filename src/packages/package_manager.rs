@@ -1,4 +1,4 @@
-use crate::system::{LinuxFamily, Platform};
+use crate::system::{LinuxFamily, Os, Platform};
 
 /// The system package manager. Package names are passed per call, since they differ
 /// between managers (`Git.Git` vs `git`).
@@ -11,10 +11,16 @@ pub enum PackageManager {
 
 impl PackageManager {
     pub fn for_platform(platform: &Platform) -> Self {
-        match platform.linux_family {
-            None => Self::Winget,
-            Some(LinuxFamily::Debian) => Self::Apt,
-            Some(LinuxFamily::Arch) => Self::Pacman,
+        match platform.os() {
+            Os::Windows => Self::Winget,
+            Os::Linux {
+                family: LinuxFamily::Debian,
+                ..
+            } => Self::Apt,
+            Os::Linux {
+                family: LinuxFamily::Arch,
+                ..
+            } => Self::Pacman,
         }
     }
 

@@ -7,7 +7,7 @@ use crate::output::Status;
 use crate::system::{self, Version};
 
 fn local_bin(ctx: &Context) -> PathBuf {
-    ctx.platform.home.join(".local/bin")
+    ctx.platform.home().join(".local/bin")
 }
 
 /// Decides whether `program` should be (re)installed into `~/.local/bin`. Records the
@@ -107,7 +107,7 @@ pub fn kubectl(ctx: &mut Context) -> Result<()> {
     };
     let base = format!(
         "https://dl.k8s.io/release/{latest}/bin/linux/{}",
-        ctx.platform.arch.go_name()
+        ctx.platform.arch().go_name()
     );
     let dir = system::scratch_dir("kubectl")?;
     let binary = dir.path().join("kubectl");
@@ -131,7 +131,7 @@ pub fn kubectx(ctx: &mut Context) -> Result<()> {
     for program in ["kubectx", "kubens"] {
         let asset = format!(
             "{program}_{tag}_linux_{}.tar.gz",
-            ctx.platform.arch.kubectx_name()
+            ctx.platform.arch().kubectx_name()
         );
         let archive = dir.path().join(&asset);
         ctx.download(&format!("{release}/{asset}"), &archive)?;
@@ -170,7 +170,10 @@ pub fn fzf(ctx: &mut Context) -> Result<()> {
         return Ok(());
     };
     let release = format!("https://github.com/junegunn/fzf/releases/download/{tag}");
-    let asset = format!("fzf-{version}-linux_{}.tar.gz", ctx.platform.arch.go_name());
+    let asset = format!(
+        "fzf-{version}-linux_{}.tar.gz",
+        ctx.platform.arch().go_name()
+    );
     let dir = system::scratch_dir("fzf")?;
     let archive = dir.path().join(&asset);
     ctx.download(&format!("{release}/{asset}"), &archive)?;
@@ -194,7 +197,7 @@ pub fn helm(ctx: &mut Context) -> Result<()> {
     let Some(before) = plan(ctx, "helm", "helm", current, &tag) else {
         return Ok(());
     };
-    let arch = ctx.platform.arch.go_name();
+    let arch = ctx.platform.arch().go_name();
     let asset = format!("helm-{tag}-linux-{arch}.tar.gz");
     let dir = system::scratch_dir("helm")?;
     let archive = dir.path().join(&asset);

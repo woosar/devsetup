@@ -37,7 +37,7 @@ fn run_steps(ctx: &mut Context, selected: &[Step], cancel: &CancelToken) -> i32 
             .args
             .log_dir
             .clone()
-            .unwrap_or_else(|| ctx.platform.home.join("dev_install_logs"));
+            .unwrap_or_else(|| ctx.platform.home().join("dev_install_logs"));
         let platform = ctx.platform.describe();
         ctx.out.start_log(dir, mode, &platform);
     }

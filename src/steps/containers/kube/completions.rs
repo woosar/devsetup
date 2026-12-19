@@ -5,10 +5,10 @@ use anyhow::Result;
 use crate::context::Context;
 
 pub fn completions(ctx: &mut Context) -> Result<()> {
-    let zsh_dir = ctx.platform.home.join(".local/share/zsh/completions");
+    let zsh_dir = ctx.platform.home().join(".local/share/zsh/completions");
     let bash_dir = ctx
         .platform
-        .home
+        .home()
         .join(".local/share/bash-completion/completions");
     let tag = ctx
         .programs

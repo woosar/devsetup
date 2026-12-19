@@ -84,7 +84,7 @@ impl Emulator {
     }
 
     pub fn apply(self, ctx: &mut Context, palette: &Palette) -> Result<()> {
-        let home = ctx.platform.home.clone();
+        let home = ctx.platform.home().to_path_buf();
         match self {
             Emulator::Alacritty => write_files(ctx, alacritty_files(&home, palette)),
             Emulator::Ghostty => write_files(ctx, ghostty_files(&home, palette)),

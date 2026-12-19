@@ -33,8 +33,8 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     }
     kubeconfig(ctx)?;
 
-    let zshrc = ctx.platform.home.join(".zshrc");
-    if zshrc.is_file() && ctx.platform.home.join(".oh-my-zsh").is_dir() {
+    let zshrc = ctx.platform.home().join(".zshrc");
+    if zshrc.is_file() && ctx.platform.home().join(".oh-my-zsh").is_dir() {
         ctx.out.phase("oh-my-zsh plugins (kubectl, helm)");
         ctx.add_omz_plugins(&zshrc, &["kubectl", "helm"])?;
     }
