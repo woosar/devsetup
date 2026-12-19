@@ -4,13 +4,15 @@ use std::path::Path;
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::options::{CliArgs, THEME_SLUGS};
+use crate::options::THEME_SLUGS;
 use crate::output::Status;
-use crate::steps::Step;
-use crate::system::Platform;
 
 const OPEN: &str = "# >>> devsetup >>>";
 const CLOSE: &str = "# <<< devsetup <<<";
+pub fn label(_ctx: &Context) -> String {
+    "Shell config (PATH, toolchain env, kubeconfig, colour theme) in ~/.zshrc / ~/.bashrc / ~/.profile".into()
+}
+
 /// The block `setup-kubectl.sh` used to write; this step supersedes it.
 const LEGACY_OPEN: &str = "# >>> kubectl/kubectx setup >>>";
 const LEGACY_CLOSE: &str = "# <<< kubectl/kubectx setup <<<";
@@ -125,42 +127,18 @@ enum Shell {
 /// Keeps one managed block in `~/.zshrc` and `~/.bashrc` (the PATH part also in `~/.profile`) with PATH, cargo, .NET, nvm and
 /// the kubeconfig wiring. Every piece checks at shell start-up whether its tool exists, so
 /// the block is the same no matter which steps ran, and `--only` can never drop a part.
-pub struct ShellEnvStep;
-
-impl Step for ShellEnvStep {
-    fn id(&self) -> &'static str {
-        "shell-env"
+pub fn run(ctx: &mut Context) -> Result<()> {
+    let home = ctx.platform.home.clone();
+    let zshrc = home.join(".zshrc");
+    if zshrc.is_file() {
+        update_rc(ctx, &zshrc, Shell::Zsh)?;
+    } else {
+        ctx.out.info("no ~/.zshrc; skipping it");
     }
-
-    fn label(&self, _ctx: &Context) -> String {
-        "Shell config (PATH, toolchain env, kubeconfig, colour theme) in ~/.zshrc / ~/.bashrc / ~/.profile".into()
-    }
-
-    fn supports(&self, platform: &Platform) -> bool {
-        platform.is_linux()
-    }
-
-    fn wanted(&self, args: &CliArgs) -> bool {
-        !args.no_config
-    }
-
-    fn always_runs(&self) -> bool {
-        true
-    }
-
-    fn run(&self, ctx: &mut Context) -> Result<()> {
-        let home = ctx.platform.home.clone();
-        let zshrc = home.join(".zshrc");
-        if zshrc.is_file() {
-            update_rc(ctx, &zshrc, Shell::Zsh)?;
-        } else {
-            ctx.out.info("no ~/.zshrc; skipping it");
-        }
-        // bash is always there, and scripts or other users may still start it.
-        update_rc(ctx, &home.join(".bashrc"), Shell::Bash)?;
-        // Programs not started from an interactive shell (desktop, IDEs) only read this one.
-        update_rc(ctx, &home.join(".profile"), Shell::Profile)
-    }
+    // bash is always there, and scripts or other users may still start it.
+    update_rc(ctx, &home.join(".bashrc"), Shell::Bash)?;
+    // Programs not started from an interactive shell (desktop, IDEs) only read this one.
+    update_rc(ctx, &home.join(".profile"), Shell::Profile)
 }
 
 fn update_rc(ctx: &mut Context, path: &Path, shell: Shell) -> Result<()> {

@@ -1,27 +1,13 @@
 use anyhow::Result;
 
 use crate::context::Context;
-use crate::steps::Step;
-use crate::system::Platform;
+
+pub fn label(_ctx: &Context) -> String {
+    "xclip (clipboard from the shell)".into()
+}
 
 /// xclip, so piped output can go to the clipboard (`... | clip`, the alias lives in the
 /// shell-env block).
-pub struct ClipboardStep;
-
-impl Step for ClipboardStep {
-    fn id(&self) -> &'static str {
-        "clipboard"
-    }
-
-    fn label(&self, _ctx: &Context) -> String {
-        "xclip (clipboard from the shell)".into()
-    }
-
-    fn supports(&self, platform: &Platform) -> bool {
-        platform.is_linux()
-    }
-
-    fn run(&self, ctx: &mut Context) -> Result<()> {
-        ctx.ensure_system_package("xclip", "xclip", "xclip", &["-version"])
-    }
+pub fn run(ctx: &mut Context) -> Result<()> {
+    ctx.ensure_system_package("xclip", "xclip", "xclip", &["-version"])
 }

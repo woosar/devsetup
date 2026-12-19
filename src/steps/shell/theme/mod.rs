@@ -4,4 +4,4 @@ mod terminals;
 mod theme;
 mod windows;
 
-pub use theme::ThemeStep;
+pub use theme::{label, run};

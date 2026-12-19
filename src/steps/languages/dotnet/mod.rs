@@ -7,4 +7,4 @@ mod sdk;
 mod sdk_linux;
 mod sdk_windows;
 
-pub use dotnet::DotNetStep;
+pub use dotnet::{label, run};

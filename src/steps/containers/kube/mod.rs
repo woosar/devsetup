@@ -5,4 +5,4 @@ mod kube;
 mod kubeconfig;
 mod tools;
 
-pub use kube::KubeStep;
+pub use kube::{label, run};

@@ -7,71 +7,58 @@ use crate::context::Context;
 use crate::options::THEME_SLUGS;
 use crate::output::Status;
 use crate::programs::Programs;
-use crate::steps::Step;
-use crate::system::{self, Platform};
+use crate::system;
 
 const OH_MY_POSH_ID: &str = "JanDeDobbeleer.OhMyPosh";
 const THEME: &str = include_str!("../../../assets/powerlevel10k_lean.omp.json");
 const PROFILE: &str = include_str!("../../../assets/Microsoft.PowerShell_profile.ps1");
 const MODULE: &str = "Terminal-Icons";
+pub fn label(_ctx: &Context) -> String {
+    "PowerShell prompt (oh-my-posh + powerlevel10k theme, Terminal-Icons, Nerd Font, profile)"
+        .into()
+}
+
 /// Where the profile lists the themes its `theme` command offers.
 const THEMES_MARK: &str = "__DEVSETUP_THEMES__";
 
 /// The PowerShell counterpart of zsh + powerlevel10k: oh-my-posh with the bundled
 /// powerlevel10k-lean theme, Terminal-Icons, a Meslo Nerd Font and the bundled profile
 /// (PSReadLine autosuggestions, oh-my-zsh style git aliases).
-pub struct PromptStep;
+pub fn run(ctx: &mut Context) -> Result<()> {
+    ctx.ensure_system_package("oh-my-posh", OH_MY_POSH_ID, "oh-my-posh", &["version"])?;
 
-impl Step for PromptStep {
-    fn id(&self) -> &'static str {
-        "prompt"
+    ctx.out.phase("oh-my-posh theme");
+    let theme = ctx
+        .platform
+        .home
+        .join(".config")
+        .join("ohmyposh")
+        .join("powerlevel10k_lean.omp.json");
+    ctx.ensure_file("omp theme", &theme, THEME)?;
+
+    ctx.out.phase(&format!("{MODULE} module"));
+    let shells: Vec<&str> = ["powershell", "pwsh"]
+        .into_iter()
+        .filter(|shell| ctx.programs.find(shell).is_some())
+        .collect();
+    for shell in &shells {
+        terminal_icons(ctx, shell)?;
     }
 
-    fn label(&self, _ctx: &Context) -> String {
-        "PowerShell prompt (oh-my-posh + powerlevel10k theme, Terminal-Icons, Nerd Font, profile)"
-            .into()
+    ctx.out.phase("Nerd Font");
+    nerd_font(ctx)?;
+
+    ctx.out.phase("PowerShell profile");
+    for shell in &shells {
+        let Some(path) = profile_path(&ctx.programs, shell) else {
+            ctx.out
+                .warn(&format!("could not determine the {shell} profile path"));
+            continue;
+        };
+        ctx.out.info(&format!("{shell}: {}", path.display()));
+        ctx.ensure_file(&format!("{shell} profile"), &path, &profile())?;
     }
-
-    fn supports(&self, platform: &Platform) -> bool {
-        platform.is_windows()
-    }
-
-    fn run(&self, ctx: &mut Context) -> Result<()> {
-        ctx.ensure_system_package("oh-my-posh", OH_MY_POSH_ID, "oh-my-posh", &["version"])?;
-
-        ctx.out.phase("oh-my-posh theme");
-        let theme = ctx
-            .platform
-            .home
-            .join(".config")
-            .join("ohmyposh")
-            .join("powerlevel10k_lean.omp.json");
-        ctx.ensure_file("omp theme", &theme, THEME)?;
-
-        ctx.out.phase(&format!("{MODULE} module"));
-        let shells: Vec<&str> = ["powershell", "pwsh"]
-            .into_iter()
-            .filter(|shell| ctx.programs.find(shell).is_some())
-            .collect();
-        for shell in &shells {
-            terminal_icons(ctx, shell)?;
-        }
-
-        ctx.out.phase("Nerd Font");
-        nerd_font(ctx)?;
-
-        ctx.out.phase("PowerShell profile");
-        for shell in &shells {
-            let Some(path) = profile_path(&ctx.programs, shell) else {
-                ctx.out
-                    .warn(&format!("could not determine the {shell} profile path"));
-                continue;
-            };
-            ctx.out.info(&format!("{shell}: {}", path.display()));
-            ctx.ensure_file(&format!("{shell} profile"), &path, &profile())?;
-        }
-        Ok(())
-    }
+    Ok(())
 }
 
 /// The bundled profile with the theme names filled in.

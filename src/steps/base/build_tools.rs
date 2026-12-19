@@ -7,8 +7,14 @@ use crate::context::Context;
 use crate::output::Status;
 use crate::packages::PackageManager;
 use crate::programs::Programs;
-use crate::steps::Step;
-use crate::system::Platform;
+
+pub fn label(ctx: &Context) -> String {
+    match ctx.packages.manager() {
+        PackageManager::Apt => "Build essentials (build-essential)".into(),
+        PackageManager::Pacman => "Build essentials (base-devel)".into(),
+        PackageManager::Winget => "Build essentials (MSVC Build Tools, C++ workload)".into(),
+    }
+}
 
 /// Visual Studio Build Tools 2026. Older Build Tools or a full Visual Studio with the C++
 /// workload satisfy the step too; only this one is installed when nothing is there.
@@ -21,31 +27,11 @@ const BUILD_TOOLS_PRODUCT: &str = "Microsoft.VisualStudio.Product.BuildTools";
 /// The native C/C++ toolchain that compilers and native package builds link through:
 /// `build-essential` (apt) / `base-devel` (pacman), and on Windows the MSVC Build Tools
 /// with the C++ workload and a Windows SDK.
-pub struct BuildToolsStep;
-
-impl Step for BuildToolsStep {
-    fn id(&self) -> &'static str {
-        "build"
-    }
-
-    fn label(&self, ctx: &Context) -> String {
-        match ctx.packages.manager() {
-            PackageManager::Apt => "Build essentials (build-essential)".into(),
-            PackageManager::Pacman => "Build essentials (base-devel)".into(),
-            PackageManager::Winget => "Build essentials (MSVC Build Tools, C++ workload)".into(),
-        }
-    }
-
-    fn supports(&self, _platform: &Platform) -> bool {
-        true
-    }
-
-    fn run(&self, ctx: &mut Context) -> Result<()> {
-        if ctx.platform.is_windows() {
-            run_windows(ctx)
-        } else {
-            run_linux(ctx)
-        }
+pub fn run(ctx: &mut Context) -> Result<()> {
+    if ctx.platform.is_windows() {
+        run_windows(ctx)
+    } else {
+        run_linux(ctx)
     }
 }
 

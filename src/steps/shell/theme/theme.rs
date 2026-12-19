@@ -4,16 +4,18 @@ use std::path::Path;
 use anyhow::{Context as _, Result};
 
 use crate::context::Context;
-use crate::options::CliArgs;
 use crate::options::palette::{self, Palette};
 use crate::output::Status;
-use crate::steps::Step;
 use crate::steps::shell::theme::terminals::Emulator;
 use crate::steps::shell::theme::windows;
-use crate::system::{self, Platform};
+use crate::system;
 
 const OMARCHY_SET: &str = "omarchy-theme-set";
 const OMARCHY_CURRENT: &str = ".local/state/omarchy/current/theme.name";
+pub fn label(ctx: &Context) -> String {
+    format!("Terminal theme ({})", ctx.args.palette().name)
+}
+
 /// devsetup's own path, for the shells' `theme` command when devsetup is not on PATH.
 const EXE_FILE: &str = "exe";
 
@@ -22,56 +24,36 @@ const EXE_FILE: &str = "exe";
 /// (`theme.sh`) load at start-up and that recolours whatever terminal they run in; plus
 /// Windows Terminal and the classic console on Windows; on Linux the whole Omarchy desktop,
 /// or else the terminal devsetup runs in.
-pub struct ThemeStep;
-
-impl Step for ThemeStep {
-    fn id(&self) -> &'static str {
-        "theme"
+pub fn run(ctx: &mut Context) -> Result<()> {
+    let palette = ctx.args.palette();
+    ctx.out.phase("Shell theme file");
+    shell_theme(ctx, palette)?;
+    if ctx.platform.is_windows() {
+        ctx.out.phase("Windows Terminal app");
+        windows::install_windows_terminal(ctx)?;
+        ctx.out
+            .phase("Windows Terminal theme (cmd, PowerShell and pwsh profiles)");
+        windows::windows_terminal(ctx, palette)?;
+        ctx.out.phase("Classic console window (conhost)");
+        return windows::console_colors(ctx, palette);
     }
-
-    fn label(&self, ctx: &Context) -> String {
-        format!("Terminal theme ({})", ctx.args.palette().name)
+    if ctx.programs.find(OMARCHY_SET).is_some() {
+        ctx.out.phase("Omarchy desktop theme");
+        return omarchy(ctx, palette);
     }
-
-    fn supports(&self, _platform: &Platform) -> bool {
-        true
-    }
-
-    fn wanted(&self, args: &CliArgs) -> bool {
-        !args.no_config
-    }
-
-    fn run(&self, ctx: &mut Context) -> Result<()> {
-        let palette = ctx.args.palette();
-        ctx.out.phase("Shell theme file");
-        shell_theme(ctx, palette)?;
-        if ctx.platform.is_windows() {
-            ctx.out.phase("Windows Terminal app");
-            windows::install_windows_terminal(ctx)?;
-            ctx.out
-                .phase("Windows Terminal theme (cmd, PowerShell and pwsh profiles)");
-            windows::windows_terminal(ctx, palette)?;
-            ctx.out.phase("Classic console window (conhost)");
-            return windows::console_colors(ctx, palette);
-        }
-        if ctx.programs.find(OMARCHY_SET).is_some() {
-            ctx.out.phase("Omarchy desktop theme");
-            return omarchy(ctx, palette);
-        }
-        ctx.out.phase("Terminal emulator");
-        let Some(terminal) = Emulator::detect() else {
-            ctx.out.info("no supported terminal detected (Alacritty, Ghostty, kitty, GNOME Terminal, Konsole); the shell theme file colours it");
-            ctx.out.record(
-                "terminal theme",
-                Status::Skipped,
-                "",
-                "terminal not detected; shell theme file covers it",
-            );
-            return Ok(());
-        };
-        ctx.out.info(&format!("running in {}", terminal.name()));
-        terminal.apply(ctx, palette)
-    }
+    ctx.out.phase("Terminal emulator");
+    let Some(terminal) = Emulator::detect() else {
+        ctx.out.info("no supported terminal detected (Alacritty, Ghostty, kitty, GNOME Terminal, Konsole); the shell theme file colours it");
+        ctx.out.record(
+            "terminal theme",
+            Status::Skipped,
+            "",
+            "terminal not detected; shell theme file covers it",
+        );
+        return Ok(());
+    };
+    ctx.out.info(&format!("running in {}", terminal.name()));
+    terminal.apply(ctx, palette)
 }
 
 /// Writes the theme file the shells load (`theme.ps1` on Windows, `theme.sh` on Linux) and

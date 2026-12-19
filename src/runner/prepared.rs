@@ -7,21 +7,20 @@ use crate::options::CliArgs;
 use crate::output::{Output, OutputTarget, Reporter};
 use crate::programs::Programs;
 use crate::runner::refused::Refused;
-use crate::runner::steps::all_steps;
-use crate::steps::Step;
+use crate::step::Step;
 use crate::system::Platform;
 
 /// The platform, the options and every step this platform supports.
 pub struct Prepared {
     pub ctx: Context,
-    pub steps: Vec<Box<dyn Step>>,
+    pub steps: Vec<Step>,
 }
 
 /// The steps `args` select, in run order.
-pub fn select<'a>(args: &CliArgs, steps: &'a [Box<dyn Step>]) -> Vec<&'a dyn Step> {
+pub fn select(args: &CliArgs, steps: &[Step]) -> Vec<Step> {
     steps
         .iter()
-        .map(Box::as_ref)
+        .copied()
         .filter(|step| step.wanted(args))
         .filter(|step| {
             args.selects(step.id())
@@ -51,7 +50,7 @@ pub fn prepare(args: CliArgs, target: OutputTarget) -> Result<Prepared> {
     }
     programs.refresh_path(&platform);
 
-    let steps: Vec<Box<dyn Step>> = all_steps()
+    let steps: Vec<Step> = Step::ALL
         .into_iter()
         .filter(|step| step.supports(&platform))
         .collect();

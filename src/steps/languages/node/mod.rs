@@ -10,4 +10,4 @@ mod runner;
 mod shared;
 mod target;
 
-pub use node::NodeStep;
+pub use node::{label, run};

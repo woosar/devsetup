@@ -5,8 +5,11 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::output::Status;
-use crate::steps::Step;
-use crate::system::{self, Platform};
+use crate::system;
+
+pub fn label(_ctx: &Context) -> String {
+    "zsh + oh-my-zsh + powerlevel10k".into()
+}
 
 /// The p10k config this setup was captured from (`p10k configure`: lean, nerdfont-v3,
 /// 1 line, transient prompt, instant prompt quiet).
@@ -27,58 +30,42 @@ const P10K_SOURCE: &str = "\n# To customize prompt, run `p10k configure` or edit
 /// zsh as the login shell, oh-my-zsh, powerlevel10k with the bundled `~/.p10k.zsh`, and a
 /// Nerd Font for the icons. `.zshrc` is patched in place, never replaced, so machine-specific
 /// lines in it survive.
-pub struct ZshStep;
-
-impl Step for ZshStep {
-    fn id(&self) -> &'static str {
-        "zsh"
+pub fn run(ctx: &mut Context) -> Result<()> {
+    ctx.ensure_system_package("zsh", "zsh", "zsh", &["--version"])?;
+    if !ctx.skip_config("login shell", "login shell") {
+        login_shell(ctx)?;
     }
 
-    fn label(&self, _ctx: &Context) -> String {
-        "zsh + oh-my-zsh + powerlevel10k".into()
+    let omz_dir = std::env::var_os("ZSH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ctx.platform.home.join(".oh-my-zsh"));
+    let custom_dir = std::env::var_os("ZSH_CUSTOM")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| omz_dir.join("custom"));
+    ctx.out.phase("oh-my-zsh");
+    ctx.ensure_git_checkout(
+        "oh-my-zsh",
+        "https://github.com/ohmyzsh/ohmyzsh.git",
+        &omz_dir,
+    )?;
+    ctx.out.phase("powerlevel10k");
+    let p10k_dir = custom_dir.join("themes").join("powerlevel10k");
+    ctx.ensure_git_checkout(
+        "powerlevel10k",
+        "https://github.com/romkatv/powerlevel10k.git",
+        &p10k_dir,
+    )?;
+
+    ctx.out.phase("~/.zshrc");
+    if !ctx.skip_config("zshrc", "~/.zshrc") {
+        zshrc(ctx, &omz_dir)?;
     }
+    ctx.out.phase("~/.p10k.zsh (prompt configuration)");
+    let p10k_path = ctx.platform.home.join(".p10k.zsh");
+    ctx.ensure_file("p10k config", &p10k_path, P10K_CONFIG)?;
 
-    fn supports(&self, platform: &Platform) -> bool {
-        platform.is_linux()
-    }
-
-    fn run(&self, ctx: &mut Context) -> Result<()> {
-        ctx.ensure_system_package("zsh", "zsh", "zsh", &["--version"])?;
-        if !ctx.skip_config("login shell", "login shell") {
-            login_shell(ctx)?;
-        }
-
-        let omz_dir = std::env::var_os("ZSH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| ctx.platform.home.join(".oh-my-zsh"));
-        let custom_dir = std::env::var_os("ZSH_CUSTOM")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| omz_dir.join("custom"));
-        ctx.out.phase("oh-my-zsh");
-        ctx.ensure_git_checkout(
-            "oh-my-zsh",
-            "https://github.com/ohmyzsh/ohmyzsh.git",
-            &omz_dir,
-        )?;
-        ctx.out.phase("powerlevel10k");
-        let p10k_dir = custom_dir.join("themes").join("powerlevel10k");
-        ctx.ensure_git_checkout(
-            "powerlevel10k",
-            "https://github.com/romkatv/powerlevel10k.git",
-            &p10k_dir,
-        )?;
-
-        ctx.out.phase("~/.zshrc");
-        if !ctx.skip_config("zshrc", "~/.zshrc") {
-            zshrc(ctx, &omz_dir)?;
-        }
-        ctx.out.phase("~/.p10k.zsh (prompt configuration)");
-        let p10k_path = ctx.platform.home.join(".p10k.zsh");
-        ctx.ensure_file("p10k config", &p10k_path, P10K_CONFIG)?;
-
-        ctx.out.phase("Nerd Font (prompt icons)");
-        nerd_font(ctx)
-    }
+    ctx.out.phase("Nerd Font (prompt icons)");
+    nerd_font(ctx)
 }
 
 fn login_shell(ctx: &mut Context) -> Result<()> {

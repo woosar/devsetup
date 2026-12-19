@@ -6,10 +6,13 @@ use anyhow::{Result, bail};
 use crate::context::Context;
 use crate::output::Status;
 use crate::programs::Programs;
-use crate::steps::Step;
-use crate::system::{self, Platform};
+use crate::system;
 
 const WINGET_ID: &str = "Google.Protobuf";
+
+pub fn label(ctx: &Context) -> String {
+    format!("Protobuf (protoc, minimum {})", ctx.args.min_protoc)
+}
 
 /// protoc, with a hard minimum version (`--min-protoc`): gRPC toolchains break silently
 /// against an old protoc, so being below it fails the step.
@@ -21,36 +24,16 @@ const WINGET_ID: &str = "Google.Protobuf";
 /// Every run also makes sure new terminals find protoc: on Windows its folder goes into the
 /// user PATH (winget does not always register its Links folder, e.g. on managed machines);
 /// on Linux the shell-env step puts `~/.local/bin` first on PATH.
-pub struct ProtobufStep;
-
-impl Step for ProtobufStep {
-    fn id(&self) -> &'static str {
-        "protobuf"
-    }
-
-    fn label(&self, ctx: &Context) -> String {
-        format!("Protobuf (protoc, minimum {})", ctx.args.min_protoc)
-    }
-
-    fn supports(&self, _platform: &Platform) -> bool {
-        true
-    }
-
-    fn offers_prerelease(&self, platform: &Platform) -> bool {
-        platform.is_linux()
-    }
-
-    fn run(&self, ctx: &mut Context) -> Result<()> {
-        if ctx.platform.is_windows() {
-            run_windows(ctx)?;
-            persist_windows_path(ctx)
-        } else {
-            run_linux(ctx)?;
-            if ctx.args.no_config && !ctx.dry_run() {
-                ctx.out.warn("--no-config leaves the shell files alone; make sure ~/.local/bin is on PATH (first) for protoc.");
-            }
-            Ok(())
+pub fn run(ctx: &mut Context) -> Result<()> {
+    if ctx.platform.is_windows() {
+        run_windows(ctx)?;
+        persist_windows_path(ctx)
+    } else {
+        run_linux(ctx)?;
+        if ctx.args.no_config && !ctx.dry_run() {
+            ctx.out.warn("--no-config leaves the shell files alone; make sure ~/.local/bin is on PATH (first) for protoc.");
         }
+        Ok(())
     }
 }
 
