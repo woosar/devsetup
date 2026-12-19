@@ -258,3 +258,30 @@ fn succeed(command: &mut Command) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::output::LineKind;
+
+    #[test]
+    fn the_result_follows_the_last_event() {
+        let (tx, rx) = mpsc::channel();
+        let result = forward_events(&tx, AppEvent::Run, |target| {
+            let output = Output::new(target);
+            for number in 0..100 {
+                output.publish(Event::Line {
+                    kind: LineKind::Info,
+                    text: number.to_string(),
+                });
+            }
+            Ok(Outcome { code: 0, log: None })
+        });
+        let _ = tx.send(AppEvent::RunDone(result));
+        drop(tx);
+
+        let received: Vec<AppEvent> = rx.into_iter().collect();
+        assert_eq!(received.len(), 101);
+        assert!(matches!(received.last(), Some(AppEvent::RunDone(Ok(_)))));
+    }
+}

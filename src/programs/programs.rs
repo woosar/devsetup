@@ -390,3 +390,52 @@ fn pump(mut source: impl Read, mut terminal: impl Write, output: &Output) -> Str
     }
     String::from_utf8_lossy(&collected).into_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::output::{Event, OutputTarget};
+    use crate::system::temp_dir;
+
+    #[test]
+    fn finds_programs_only_in_its_own_search_path() {
+        let dir = temp_dir("find-test").unwrap();
+        let file = dir.join(if cfg!(windows) {
+            "devsetup-probe.exe"
+        } else {
+            "devsetup-probe"
+        });
+        fs::write(&file, "").unwrap();
+
+        let output = Arc::new(Output::new(OutputTarget::Console));
+        let mut programs = Programs::new(output);
+        assert_eq!(programs.find("devsetup-probe"), None);
+        programs.search_path = Some(dir.clone().into_os_string());
+        let found = programs.find("devsetup-probe");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(found, Some(file));
+    }
+
+    #[test]
+    fn program_output_reaches_the_screen_line_by_line() {
+        let (events, received) = mpsc::channel();
+        let output = Output::new(OutputTarget::Channel(events));
+        let mut terminal = Vec::new();
+        let collected = pump("first\n10%\r100%\nlast".as_bytes(), &mut terminal, &output);
+        drop(output);
+
+        let lines: Vec<String> = received
+            .into_iter()
+            .map(|event| match event {
+                Event::Line { text, .. } => text,
+                Event::Step { .. } | Event::Record(_) => panic!("only lines are expected"),
+            })
+            .collect();
+        assert_eq!(lines, ["first", "100%", "last"]);
+        assert_eq!(collected, "first\n10%\r100%\nlast");
+        assert!(terminal.is_empty(), "the screen owns the terminal");
+    }
+}

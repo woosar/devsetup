@@ -85,3 +85,66 @@ fn run_steps(ctx: &mut Context, selected: &[&dyn Step], cancel: &CancelToken) ->
     ctx.out.plain("  All steps completed.");
     0
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, mpsc};
+
+    use super::*;
+    use crate::output::{Event, Output, Reporter};
+    use crate::programs::Programs;
+    use crate::system::Platform;
+
+    /// Cancels its own run, as the c key does while a step works.
+    struct CancellingStep(CancelToken);
+
+    impl Step for CancellingStep {
+        fn id(&self) -> &'static str {
+            "cancelling"
+        }
+
+        fn label(&self, _ctx: &Context) -> String {
+            "Cancelling".into()
+        }
+
+        fn supports(&self, _platform: &Platform) -> bool {
+            true
+        }
+
+        fn run(&self, ctx: &mut Context) -> Result<()> {
+            self.0.cancel();
+            ctx.out.ok("still finishes");
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_cancelled_run_stops_before_the_next_step() {
+        let args = CliArgs::parse(vec!["--dry-run".into(), "--no-log".into()])
+            .unwrap()
+            .unwrap();
+        let (events, received) = mpsc::channel();
+        let output = Arc::new(Output::new(OutputTarget::Channel(events)));
+        let programs = Programs::new(Arc::clone(&output));
+        let platform = Platform::detect().unwrap();
+        let mut ctx = Context::new(args, platform, Reporter::new(output), programs);
+
+        let cancel = CancelToken::new();
+        let step = CancellingStep(cancel.clone());
+        run_steps(&mut ctx, &[&step, &step], &cancel);
+        drop(ctx);
+
+        let seen: Vec<Event> = received.into_iter().collect();
+        let steps = seen
+            .iter()
+            .filter(|event| matches!(event, Event::Step { .. }))
+            .count();
+        let said = |wanted: &str| {
+            seen.iter()
+                .any(|event| matches!(event, Event::Line { text, .. } if text == wanted))
+        };
+        assert_eq!(steps, 1);
+        assert!(said("still finishes"));
+        assert!(said("cancelled; the remaining steps were not run"));
+    }
+}

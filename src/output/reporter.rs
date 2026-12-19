@@ -237,3 +237,50 @@ fn prefixed(prefix: &str, text: &str) -> String {
         format!("{prefix}{text}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::output::OutputTarget;
+    use crate::system::temp_dir;
+
+    #[test]
+    fn events_reach_the_channel_in_order() {
+        let (events, received) = mpsc::channel();
+        let mut out = Reporter::new(Arc::new(Output::new(OutputTarget::Channel(events))));
+        out.banner("not for the screen");
+        out.step("git", 1, 1, "Git");
+        out.ok("found");
+        out.record("Git", Status::UpToDate, "2.51.0", "");
+        drop(out);
+
+        let seen: Vec<String> = received
+            .into_iter()
+            .map(|event| match event {
+                Event::Step { id, .. } => format!("step {id}"),
+                Event::Line { kind, text } => format!("{kind:?} {text}"),
+                Event::Record(record) => format!("record {}", record.tool),
+            })
+            .collect();
+        assert_eq!(seen, ["step git", "Ok found", "record Git"]);
+    }
+
+    #[test]
+    fn the_log_holds_the_lines_and_the_records() {
+        let dir = temp_dir("log-test").unwrap();
+        // A channel nobody listens to keeps the test output clean and must not stop the log.
+        let (events, _) = mpsc::channel();
+        let mut out = Reporter::new(Arc::new(Output::new(OutputTarget::Channel(events))));
+        out.start_log(dir.clone(), "dry run", "Test");
+        out.ok("found");
+        out.record("Git", Status::UpToDate, "2.51.0", "");
+        let log = fs::read_to_string(out.log_file().unwrap()).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(log.contains("mode: dry run\nplatform: Test\n"));
+        assert!(log.contains("    [ OK ] found\n"));
+        assert!(log.ends_with("    = Git: UpToDate 2.51.0\n"));
+    }
+}
