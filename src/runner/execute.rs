@@ -20,63 +20,58 @@ pub fn execute(
     let prepared = Prepared::new(args, env, target)?;
     let selected = prepared.selected();
     let mut ctx = prepared.into_context();
-    if ctx.platform.is_windows() && ctx.programs.find("winget").is_none() {
+    if ctx.platform().is_windows() && ctx.find("winget").is_none() {
         bail!(Refused::new(
             "winget (App Installer) was not found on PATH.\nInstall 'App Installer' from the Microsoft Store or https://github.com/microsoft/winget-cli/releases/latest"
         ));
     }
     let code = run_steps(&mut ctx, &selected, cancel);
-    let log = ctx.out.log_file();
+    let log = ctx.log_file();
     Ok(Outcome::new(code, log))
 }
 
 fn run_steps(ctx: &mut Context, selected: &[Step], cancel: &CancelToken) -> i32 {
     let mode = if ctx.dry_run() {
         "dry run"
-    } else if ctx.args.skips_updates() {
+    } else if ctx.args().skips_updates() {
         "install-only run"
     } else {
         "normal run"
     };
-    let log_dir = match ctx.args.log() {
+    let log_dir = match ctx.args().log() {
         LogTarget::Off => None,
-        LogTarget::DefaultDir => Some(ctx.platform.home().join("dev_install_logs")),
+        LogTarget::DefaultDir => Some(ctx.home().join("dev_install_logs")),
         LogTarget::Dir(dir) => Some(dir.clone()),
     };
     if let Some(dir) = log_dir {
-        let platform = ctx.platform.describe();
-        ctx.out.start_log(dir, mode, &platform);
+        ctx.start_log(dir, mode);
     }
 
-    ctx.out
-        .banner(&format!("devsetup — {}", ctx.platform.describe()));
+    ctx.banner(&format!("devsetup — {}", ctx.platform().describe()));
     if ctx.dry_run() {
-        ctx.out
-            .info("MODE: dry run - nothing will be installed or changed.");
+        ctx.info("MODE: dry run - nothing will be installed or changed.");
     }
-    if ctx.args.skips_updates() {
-        ctx.out
-            .info("MODE: install-only - existing tools will not be updated.");
+    if ctx.args().skips_updates() {
+        ctx.info("MODE: install-only - existing tools will not be updated.");
     }
 
     run_each(ctx, selected, cancel, Step::run);
 
-    let (changed, failed) = ctx.out.finish();
-    ctx.out.plain("");
+    let (changed, failed) = ctx.summarize();
+    ctx.plain("");
     if ctx.dry_run() {
-        ctx.out
-            .plain("  Dry run - nothing was installed or changed.");
+        ctx.plain("  Dry run - nothing was installed or changed.");
     }
     if changed > 0 && !ctx.dry_run() {
-        ctx.out.plain(
+        ctx.plain(
             "  Some tools changed. Open a new terminal so PATH and shell config pick them up.",
         );
     }
     if failed > 0 {
-        ctx.out.plain(&format!("  {failed} step(s) failed."));
+        ctx.plain(&format!("  {failed} step(s) failed."));
         return 1;
     }
-    ctx.out.plain("  All steps completed.");
+    ctx.plain("  All steps completed.");
     0
 }
 
@@ -90,15 +85,14 @@ fn run_each(
     let total = selected.len();
     for (index, step) in selected.iter().copied().enumerate() {
         if cancel.is_cancelled() {
-            ctx.out.warn("cancelled; the remaining steps were not run");
+            ctx.warn("cancelled; the remaining steps were not run");
             break;
         }
         let label = step.label(ctx);
-        ctx.out.step(step, index + 1, total, &label);
+        ctx.announce(step, index + 1, total, &label);
         if let Err(err) = run_step(step, ctx) {
-            ctx.out.fail(&format!("{err:#}"));
-            ctx.out
-                .record(step.id(), Status::Failed, "", &format!("{err:#}"));
+            ctx.fail(&format!("{err:#}"));
+            ctx.record(step.id(), Status::Failed, "", &format!("{err:#}"));
         }
     }
 }
@@ -134,7 +128,7 @@ mod tests {
         // Cancels its own run, as the c key does while a step works.
         run_each(&mut ctx, &[Step::Git, Step::Uv], &cancel, |_, ctx| {
             cancel.cancel();
-            ctx.out.ok("still finishes");
+            ctx.ok("still finishes");
             Ok(())
         });
         drop(ctx);

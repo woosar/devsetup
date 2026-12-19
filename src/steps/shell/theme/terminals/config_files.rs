@@ -20,9 +20,9 @@ pub fn write_files(ctx: &mut Context, files: Result<Vec<(PathBuf, String)>>) -> 
         (true, false) => Status::Updated,
     };
     if !changed {
-        ctx.out.ok("terminal theme is current");
+        ctx.ok("terminal theme is current");
     }
-    ctx.out.record(TOOL, status, "", "");
+    ctx.record(TOOL, status, "", "");
     Ok(())
 }
 

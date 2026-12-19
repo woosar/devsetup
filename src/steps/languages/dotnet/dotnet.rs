@@ -9,11 +9,14 @@ use crate::steps::languages::dotnet::sdk_linux::sdk_linux;
 use crate::steps::languages::dotnet::sdk_windows::sdk_windows;
 
 pub fn label(ctx: &Context) -> String {
-    let track = match ctx.args.track(Step::DotNet) {
+    let track = match ctx.args().track(Step::DotNet) {
         Track::Prerelease => "preview/RC",
         Track::Stable => "stable",
     };
-    format!(".NET SDK {} ({track}) + Aspire tooling", ctx.args.dotnet())
+    format!(
+        ".NET SDK {} ({track}) + Aspire tooling",
+        ctx.args().dotnet()
+    )
 }
 
 /// The .NET SDK of one major channel, plus the Aspire CLI and project templates on top.
@@ -27,19 +30,19 @@ pub fn label(ctx: &Context) -> String {
 /// `dotnet-install.sh`, which behaves the same on every distro; a distro SDK that already
 /// provides the channel is left to the system package manager.
 pub fn run(ctx: &mut Context) -> Result<()> {
-    let track = ctx.args.track(Step::DotNet);
+    let track = ctx.args().track(Step::DotNet);
     let channel = resolve_channel(ctx, track)?;
-    ctx.out.info(&format!(
+    ctx.info(&format!(
         "Channel '{}' resolves to .NET {channel}.",
-        ctx.args.dotnet()
+        ctx.args().dotnet()
     ));
-    if ctx.platform.is_windows() {
+    if ctx.platform().is_windows() {
         sdk_windows(ctx, &channel)?;
     } else {
         sdk_linux(ctx, &channel)?;
     }
-    if !ctx.args.includes(OptionalPart::Aspire) {
-        ctx.out.skip("Aspire tooling skipped by --no-aspire.");
+    if !ctx.args().includes(OptionalPart::Aspire) {
+        ctx.skip("Aspire tooling skipped by --no-aspire.");
         return Ok(());
     }
     aspire(ctx, track)

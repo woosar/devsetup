@@ -12,13 +12,12 @@ pub fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
     } else {
         format!("Microsoft.DotNet.SDK.{}", channel.major())
     };
-    ctx.out
-        .phase("A) Checking whether the .NET SDK is installed");
-    let all = installed_sdks(&ctx.programs);
+    ctx.phase("A) Checking whether the .NET SDK is installed");
+    let all = installed_sdks(ctx);
     if all.is_empty() {
-        ctx.out.info("No .NET SDK found.");
+        ctx.info("No .NET SDK found.");
     } else {
-        ctx.out.info(&format!(
+        ctx.info(&format!(
             "Installed SDKs: {}",
             all.iter()
                 .map(|(version, _)| version.as_str())
@@ -26,14 +25,13 @@ pub fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
                 .join(", ")
         ));
     }
-    let in_channel = channel_sdks(&ctx.programs, channel);
+    let in_channel = channel_sdks(ctx, channel);
 
     if in_channel.is_empty() {
-        ctx.out
-            .phase(&format!("B) Installing .NET SDK {channel} via winget"));
+        ctx.phase(&format!("B) Installing .NET SDK {channel} via winget"));
         if ctx.dry_run() {
-            ctx.out.act(&format!("would run: winget install --id {id}"));
-            ctx.out.record(
+            ctx.act(&format!("would run: winget install --id {id}"));
+            ctx.record(
                 "DotNet",
                 Status::WouldInstall,
                 "",
@@ -41,48 +39,43 @@ pub fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
             );
             return Ok(());
         }
-        ctx.packages.install(&ctx.programs, &id, &ctx.out)?;
-        ctx.programs.refresh_path(&ctx.platform);
-        let version = newest(&channel_sdks(&ctx.programs, channel))
+        ctx.install_package(&id)?;
+        ctx.refresh_path();
+        let version = newest(&channel_sdks(ctx, channel))
             .map_or_else(String::new, |(version, _)| version.to_string());
-        ctx.out.ok(&format!("SDK {channel} installed ({version})."));
-        ctx.out.record("DotNet", Status::Installed, &version, "");
+        ctx.ok(&format!("SDK {channel} installed ({version})."));
+        ctx.record("DotNet", Status::Installed, &version, "");
         return Ok(());
     }
 
     let current = newest(&in_channel).map_or_else(String::new, |(version, _)| version.to_string());
-    if ctx.args.skips_updates() {
-        ctx.out.skip("Update check suppressed by --skip-updates.");
-        ctx.out.record("DotNet", Status::Skipped, &current, "");
+    if ctx.args().skips_updates() {
+        ctx.skip("Update check suppressed by --skip-updates.");
+        ctx.record("DotNet", Status::Skipped, &current, "");
         return Ok(());
     }
-    ctx.out
-        .phase(&format!("B) Checking for a newer .NET SDK {channel}"));
-    if !ctx.packages.is_installed(&ctx.programs, &id) {
-        ctx.out.warn(&format!(
+    ctx.phase(&format!("B) Checking for a newer .NET SDK {channel}"));
+    if !ctx.is_package_installed(&id) {
+        ctx.warn(&format!(
             "SDK {channel} is present but not winget-managed (Visual Studio installs its own copy)."
         ));
-        ctx.out
-            .warn("Leaving it alone; update it through the Visual Studio Installer instead.");
-        ctx.out
-            .record("DotNet", Status::Skipped, &current, "not winget-managed");
+        ctx.warn("Leaving it alone; update it through the Visual Studio Installer instead.");
+        ctx.record("DotNet", Status::Skipped, &current, "not winget-managed");
         return Ok(());
     }
-    if !ctx.packages.upgrade_available(&ctx.programs, &id, &ctx.out) {
-        ctx.out
-            .ok(&format!("SDK {channel} is up to date ({current})."));
-        ctx.out.record("DotNet", Status::UpToDate, &current, "");
+    if !ctx.has_package_upgrade(&id) {
+        ctx.ok(&format!("SDK {channel} is up to date ({current})."));
+        ctx.record("DotNet", Status::UpToDate, &current, "");
         return Ok(());
     }
     let latest = ctx
-        .packages
-        .available_version(&ctx.programs, &id)
+        .available_package_version(&id)
         .unwrap_or_else(|| "newer version".into());
-    ctx.out.info(&format!("Update available -> {latest}"));
-    ctx.out.phase("C) Updating the .NET SDK");
+    ctx.info(&format!("Update available -> {latest}"));
+    ctx.phase("C) Updating the .NET SDK");
     if ctx.dry_run() {
-        ctx.out.act(&format!("would run: winget upgrade --id {id}"));
-        ctx.out.record(
+        ctx.act(&format!("would run: winget upgrade --id {id}"));
+        ctx.record(
             "DotNet",
             Status::WouldUpdate,
             &current,
@@ -90,12 +83,11 @@ pub fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
         );
         return Ok(());
     }
-    ctx.packages.upgrade(&ctx.programs, &id, &ctx.out)?;
-    ctx.programs.refresh_path(&ctx.platform);
-    let new = newest(&channel_sdks(&ctx.programs, channel))
+    ctx.upgrade_package(&id)?;
+    ctx.refresh_path();
+    let new = newest(&channel_sdks(ctx, channel))
         .map_or_else(String::new, |(version, _)| version.to_string());
-    ctx.out.ok(&format!("SDK updated: {current} -> {new}"));
-    ctx.out
-        .record("DotNet", Status::Updated, &new, &format!("was {current}"));
+    ctx.ok(&format!("SDK updated: {current} -> {new}"));
+    ctx.record("DotNet", Status::Updated, &new, &format!("was {current}"));
     Ok(())
 }

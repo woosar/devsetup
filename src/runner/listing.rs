@@ -64,11 +64,11 @@ pub fn listing(args: CliArgs, env: &Environment) -> Result<Listing> {
             id: *step,
             label: step.label(ctx),
             runs: selected.contains(step),
-            offers_prerelease: step.offers_prerelease(&ctx.platform),
+            offers_prerelease: step.offers_prerelease(ctx.platform()),
         })
         .collect();
     Ok(Listing {
-        platform: ctx.platform.describe(),
+        platform: ctx.platform().describe(),
         steps,
     })
 }

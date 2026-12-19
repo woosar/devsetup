@@ -35,7 +35,7 @@ impl Step {
         }
     }
 
-    /// Does the step's work and records its outcomes through `ctx.out.record`. The runner
+    /// Does the step's work and records its outcomes through `ctx.record`. The runner
     /// records an `Err` as a failure of the whole step, and the run continues.
     pub fn run(self, ctx: &mut Context) -> Result<()> {
         match self {

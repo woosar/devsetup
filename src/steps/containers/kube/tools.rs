@@ -7,7 +7,7 @@ use crate::output::Status;
 use crate::system::{self, Version};
 
 fn local_bin(ctx: &Context) -> PathBuf {
-    ctx.platform.home().join(".local/bin")
+    ctx.home().join(".local/bin")
 }
 
 /// Decides whether `program` should be (re)installed into `~/.local/bin`. Records the
@@ -20,12 +20,12 @@ fn plan(
     latest: &str,
 ) -> Option<String> {
     let ours = local_bin(ctx).join(program);
-    let found = ctx.programs.find(program);
+    let found = ctx.find(program);
     let current_text = current
         .as_ref()
         .map_or_else(String::new, Version::to_string);
     if let Some(location) = &found {
-        ctx.out.ok(&format!(
+        ctx.ok(&format!(
             "{tool} {} found at {}",
             if current_text.is_empty() {
                 "?"
@@ -35,30 +35,28 @@ fn plan(
             location.display()
         ));
         if system::system_owned(location) {
-            ctx.out
-                .info("system package; the system upgrade keeps it current.");
-            ctx.out
-                .record(tool, Status::UpToDate, &current_text, "system package");
+            ctx.info("system package; the system upgrade keeps it current.");
+            ctx.record(tool, Status::UpToDate, &current_text, "system package");
             return None;
         }
-        if ctx.args.skips_updates() {
-            ctx.out.record(tool, Status::Skipped, &current_text, "");
+        if ctx.args().skips_updates() {
+            ctx.record(tool, Status::Skipped, &current_text, "");
             return None;
         }
         if *location == ours
             && current
                 .as_ref()
                 .is_some_and(|version| version.is_tagged(latest))
-            && !ctx.args.forces_downloads()
+            && !ctx.args().forces_downloads()
         {
-            ctx.out.ok(&format!("{tool} is up to date ({latest})."));
-            ctx.out.record(tool, Status::UpToDate, &current_text, "");
+            ctx.ok(&format!("{tool} is up to date ({latest})."));
+            ctx.record(tool, Status::UpToDate, &current_text, "");
             return None;
         }
     }
-    ctx.out.info(&format!("target version: {latest}"));
+    ctx.info(&format!("target version: {latest}"));
     if ctx.dry_run() {
-        ctx.out.act(&format!(
+        ctx.act(&format!(
             "would install {tool} {latest} -> {}",
             ours.display()
         ));
@@ -67,16 +65,15 @@ fn plan(
         } else {
             Status::WouldInstall
         };
-        ctx.out
-            .record(tool, status, &current_text, &format!("-> {latest}"));
+        ctx.record(tool, status, &current_text, &format!("-> {latest}"));
         return None;
     }
     Some(current_text)
 }
 
 fn finish(ctx: &mut Context, tool: &str, before: &str, latest: &str) {
-    ctx.programs.refresh_path(&ctx.platform);
-    ctx.out.ok(&format!(
+    ctx.refresh_path();
+    ctx.ok(&format!(
         "installed {tool} {latest} -> {}",
         local_bin(ctx).display()
     ));
@@ -90,7 +87,7 @@ fn finish(ctx: &mut Context, tool: &str, before: &str, latest: &str) {
     } else {
         format!("was {before}")
     };
-    ctx.out.record(tool, status, latest, &detail);
+    ctx.record(tool, status, latest, &detail);
 }
 
 pub fn kubectl(ctx: &mut Context) -> Result<()> {
@@ -99,15 +96,13 @@ pub fn kubectl(ctx: &mut Context) -> Result<()> {
         .context("could not reach dl.k8s.io")?
         .trim()
         .to_string();
-    let current = ctx
-        .programs
-        .tool_version("kubectl", &["version", "--client"]);
+    let current = ctx.tool_version("kubectl", &["version", "--client"]);
     let Some(before) = plan(ctx, "kubectl", "kubectl", current, &latest) else {
         return Ok(());
     };
     let base = format!(
         "https://dl.k8s.io/release/{latest}/bin/linux/{}",
-        ctx.platform.arch().go_name()
+        ctx.platform().arch().go_name()
     );
     let dir = system::scratch_dir("kubectl")?;
     let binary = dir.path().join("kubectl");
@@ -121,7 +116,7 @@ pub fn kubectl(ctx: &mut Context) -> Result<()> {
 
 pub fn kubectx(ctx: &mut Context) -> Result<()> {
     let tag = ctx.github_latest_tag("ahmetb/kubectx")?;
-    let current = ctx.programs.tool_version("kubectx", &["--version"]);
+    let current = ctx.tool_version("kubectx", &["--version"]);
     let Some(before) = plan(ctx, "kubectx", "kubectx", current, &tag) else {
         return Ok(());
     };
@@ -131,7 +126,7 @@ pub fn kubectx(ctx: &mut Context) -> Result<()> {
     for program in ["kubectx", "kubens"] {
         let asset = format!(
             "{program}_{tag}_linux_{}.tar.gz",
-            ctx.platform.arch().kubectx_name()
+            ctx.platform().arch().kubectx_name()
         );
         let archive = dir.path().join(&asset);
         ctx.download(&format!("{release}/{asset}"), &archive)?;
@@ -148,31 +143,29 @@ pub fn kubectx(ctx: &mut Context) -> Result<()> {
 
 pub fn fzf(ctx: &mut Context) -> Result<()> {
     // kubectx only needs *an* fzf; one from the distro or elsewhere is left alone.
-    if let Some(location) = ctx.programs.find("fzf")
+    if let Some(location) = ctx.find("fzf")
         && location != local_bin(ctx).join("fzf")
     {
         let version = ctx
-            .programs
             .tool_version("fzf", &["--version"])
             .map_or_else(String::new, |version| version.to_string());
-        ctx.out.ok(&format!(
+        ctx.ok(&format!(
             "fzf {version} already on PATH at {}; kubectx/kubens will use it",
             location.display()
         ));
-        ctx.out
-            .record("fzf", Status::UpToDate, &version, "existing install");
+        ctx.record("fzf", Status::UpToDate, &version, "existing install");
         return Ok(());
     }
     let tag = ctx.github_latest_tag("junegunn/fzf")?;
     let version = tag.trim_start_matches('v').to_string();
-    let current = ctx.programs.tool_version("fzf", &["--version"]);
+    let current = ctx.tool_version("fzf", &["--version"]);
     let Some(before) = plan(ctx, "fzf", "fzf", current, &version) else {
         return Ok(());
     };
     let release = format!("https://github.com/junegunn/fzf/releases/download/{tag}");
     let asset = format!(
         "fzf-{version}-linux_{}.tar.gz",
-        ctx.platform.arch().go_name()
+        ctx.platform().arch().go_name()
     );
     let dir = system::scratch_dir("fzf")?;
     let archive = dir.path().join(&asset);
@@ -191,13 +184,12 @@ pub fn fzf(ctx: &mut Context) -> Result<()> {
 pub fn helm(ctx: &mut Context) -> Result<()> {
     let tag = ctx.github_latest_tag("helm/helm")?;
     let current = ctx
-        .programs
         .capture("helm", &["version", "--template", "{{.Version}}"])
         .and_then(|run| Version::find_in(run.stdout()));
     let Some(before) = plan(ctx, "helm", "helm", current, &tag) else {
         return Ok(());
     };
-    let arch = ctx.platform.arch().go_name();
+    let arch = ctx.platform().arch().go_name();
     let asset = format!("helm-{tag}-linux-{arch}.tar.gz");
     let dir = system::scratch_dir("helm")?;
     let archive = dir.path().join(&asset);

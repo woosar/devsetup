@@ -29,9 +29,9 @@ const WT_PACKAGED_SETTINGS: &str = r"LocalState\settings.json";
 /// Windows 10 ships without Windows Terminal, and the classic console cannot show the theme's
 /// font; Windows 11 has it inbox, where winget reports it installed.
 pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
-    if ctx.packages.is_installed(&ctx.programs, WT_WINGET_ID) {
-        ctx.out.ok("Windows Terminal is installed.");
-        ctx.out.record(
+    if ctx.is_package_installed(WT_WINGET_ID) {
+        ctx.ok("Windows Terminal is installed.");
+        ctx.record(
             WT_APP_TOOL,
             Status::UpToDate,
             "",
@@ -40,15 +40,13 @@ pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
         return Ok(());
     }
     if ctx.dry_run() {
-        ctx.out
-            .act(&format!("would run: winget install --id {WT_WINGET_ID}"));
-        ctx.out.record(WT_APP_TOOL, Status::WouldInstall, "", "");
+        ctx.act(&format!("would run: winget install --id {WT_WINGET_ID}"));
+        ctx.record(WT_APP_TOOL, Status::WouldInstall, "", "");
         return Ok(());
     }
-    ctx.packages
-        .install(&ctx.programs, WT_WINGET_ID, &ctx.out)?;
-    ctx.out.ok("Windows Terminal installed.");
-    ctx.out.record(WT_APP_TOOL, Status::Installed, "", "");
+    ctx.install_package(WT_WINGET_ID)?;
+    ctx.ok("Windows Terminal installed.");
+    ctx.record(WT_APP_TOOL, Status::Installed, "", "");
     Ok(())
 }
 
@@ -59,7 +57,7 @@ pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
 pub fn windows_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     let base = local_app_data(ctx);
     let mut files = wt_settings_files(&base);
-    if files.is_empty() && ctx.packages.is_installed(&ctx.programs, WT_WINGET_ID) {
+    if files.is_empty() && ctx.is_package_installed(WT_WINGET_ID) {
         files.push(
             base.join("Packages")
                 .join(WT_PACKAGES[0])
@@ -71,10 +69,9 @@ pub fn windows_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
 
 /// The same from inside WSL: the Windows user's settings files, reached through `/mnt/c`.
 pub fn windows_terminal_from_wsl(ctx: &mut Context, palette: &Palette) -> Result<()> {
-    let Some(base) = wsl_local_app_data(&ctx.programs) else {
-        ctx.out.warn("cannot locate the Windows %LOCALAPPDATA% from WSL; run devsetup on Windows to theme Windows Terminal");
-        ctx.out
-            .record(WT_TOOL, Status::Skipped, "", "Windows profile not found");
+    let Some(base) = wsl_local_app_data(ctx) else {
+        ctx.warn("cannot locate the Windows %LOCALAPPDATA% from WSL; run devsetup on Windows to theme Windows Terminal");
+        ctx.record(WT_TOOL, Status::Skipped, "", "Windows profile not found");
         return Ok(());
     };
     let files = wt_settings_files(&base);
@@ -83,15 +80,13 @@ pub fn windows_terminal_from_wsl(ctx: &mut Context, palette: &Palette) -> Result
 
 fn theme_files(ctx: &mut Context, palette: &Palette, files: Vec<PathBuf>) -> Result<()> {
     if files.is_empty() {
-        ctx.out
-            .info("Windows Terminal not found; skipping its theme.");
+        ctx.info("Windows Terminal not found; skipping its theme.");
         let status = if ctx.dry_run() {
             Status::WouldInstall
         } else {
             Status::Skipped
         };
-        ctx.out
-            .record(WT_TOOL, status, "", "after Windows Terminal is installed");
+        ctx.record(WT_TOOL, status, "", "after Windows Terminal is installed");
         return Ok(());
     }
     let mut changed = false;
@@ -103,7 +98,7 @@ fn theme_files(ctx: &mut Context, palette: &Palette, files: Vec<PathBuf>) -> Res
         (true, true) => Status::WouldUpdate,
         (true, false) => Status::Updated,
     };
-    ctx.out.record(WT_TOOL, status, "", palette.name());
+    ctx.record(WT_TOOL, status, "", palette.name());
     Ok(())
 }
 
@@ -125,7 +120,7 @@ fn theme_settings_file(ctx: &Context, path: &Path, palette: &Palette) -> Result<
         .with_context(|| format!("cannot read {} as JSON", path.display()))?;
     let themed = themed_settings(settings.clone(), palette)?;
     if themed == settings {
-        ctx.out.ok(&format!(
+        ctx.ok(&format!(
             "{} already uses {}",
             path.display(),
             palette.name()
@@ -133,7 +128,7 @@ fn theme_settings_file(ctx: &Context, path: &Path, palette: &Palette) -> Result<
         return Ok(false);
     }
     if original.contains("//") || original.contains("/*") {
-        ctx.out.warn(&format!(
+        ctx.warn(&format!(
             "{} has comments; they are dropped (the backup keeps them)",
             path.display()
         ));

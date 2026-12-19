@@ -20,41 +20,37 @@ pub fn is_standalone_pnpm(path: &Path) -> bool {
 /// pnpm's official installer, never `pnpm self-update`: self-updating across a major version
 /// on Windows (11 -> 12) leaves the native binary unbuilt and pnpm unable to start.
 pub fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>) -> Result<()> {
-    let current = ctx.programs.tool_version("pnpm", &["--version"]);
+    let current = ctx.tool_version("pnpm", &["--version"]);
     match &current {
-        Some(version) => ctx.out.ok(&format!(
+        Some(version) => ctx.ok(&format!(
             "standalone pnpm {version} found at {}",
             location.display()
         )),
-        None => ctx.out.warn(&format!(
+        None => ctx.warn(&format!(
             "standalone pnpm at {} does not start; it needs a reinstall",
             location.display()
         )),
     }
-    ctx.out
-        .info("corepack is left off, so this pnpm stays the only one on PATH.");
-    ctx.out
-        .record("corepack", Status::Skipped, "", "standalone pnpm in use");
+    ctx.info("corepack is left off, so this pnpm stays the only one on PATH.");
+    ctx.record("corepack", Status::Skipped, "", "standalone pnpm in use");
     let current_text = current
         .as_ref()
         .map_or_else(String::new, Version::to_string);
 
     match (&current, latest) {
-        (Some(_), _) if ctx.args.skips_updates() => {
-            ctx.out.record("pnpm", Status::Skipped, &current_text, "");
+        (Some(_), _) if ctx.args().skips_updates() => {
+            ctx.record("pnpm", Status::Skipped, &current_text, "");
             return Ok(());
         }
         (Some(version), Some(latest)) if version.is_tagged(latest) => {
-            ctx.out.ok(&format!("pnpm is up to date ({version})."));
-            ctx.out
-                .record("pnpm", Status::UpToDate, version.as_str(), "standalone");
+            ctx.ok(&format!("pnpm is up to date ({version})."));
+            ctx.record("pnpm", Status::UpToDate, version.as_str(), "standalone");
             return Ok(());
         }
-        (Some(version), Some(latest)) => ctx
-            .out
-            .info(&format!("Update available: {version} -> {latest}")),
+        (Some(version), Some(latest)) => {
+            ctx.info(&format!("Update available: {version} -> {latest}"))
+        }
         (Some(_), None) => ctx
-            .out
             .warn("Could not reach the npm registry; updating with the official installer anyway."),
         (None, _) => {}
     }
@@ -65,35 +61,32 @@ pub fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>)
         "repair"
     };
     if ctx.dry_run() {
-        ctx.out.act(&format!(
+        ctx.act(&format!(
             "would {action} pnpm with the official installer (get.pnpm.io)"
         ));
         let detail = latest
             .map(|latest| format!("-> {latest}"))
             .unwrap_or_else(|| action.to_string());
-        ctx.out
-            .record("pnpm", Status::WouldUpdate, &current_text, &detail);
+        ctx.record("pnpm", Status::WouldUpdate, &current_text, &detail);
         return Ok(());
     }
     run_pnpm_installer(ctx)?;
-    ctx.programs.refresh_path(&ctx.platform);
+    ctx.refresh_path();
 
     // Success means pnpm runs again, not merely that the installer exited 0.
-    match ctx.programs.tool_version("pnpm", &["--version"]) {
+    match ctx.tool_version("pnpm", &["--version"]) {
         Some(new) => {
             let detail = if current.is_some() {
                 format!("was {current_text}")
             } else {
                 "repaired".into()
             };
-            ctx.out.ok(&format!("pnpm {new} ready ({detail})"));
-            ctx.out
-                .record("pnpm", Status::Updated, new.as_str(), &detail);
+            ctx.ok(&format!("pnpm {new} ready ({detail})"));
+            ctx.record("pnpm", Status::Updated, new.as_str(), &detail);
         }
         None => {
-            ctx.out
-                .fail("pnpm still does not start after reinstalling it.");
-            ctx.out.record(
+            ctx.fail("pnpm still does not start after reinstalling it.");
+            ctx.record(
                 "pnpm",
                 Status::Failed,
                 &current_text,
@@ -105,10 +98,8 @@ pub fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>)
 }
 
 fn run_pnpm_installer(ctx: &Context) -> Result<()> {
-    let run = if ctx.platform.is_windows() {
-        ctx.programs.run_logged(
-            &ctx.out,
-            "powershell",
+    let run = if ctx.platform().is_windows() {
+        ctx.run_logged("powershell",
             &[
                 "-NoProfile",
                 "-ExecutionPolicy",
@@ -121,8 +112,7 @@ fn run_pnpm_installer(ctx: &Context) -> Result<()> {
         let dir = system::scratch_dir("pnpm")?;
         let script = dir.path().join("install.sh");
         ctx.download("https://get.pnpm.io/install.sh", &script)?;
-        ctx.programs
-            .run_attached("sh", &[&script.to_string_lossy()])?
+        ctx.run_attached("sh", &[&script.to_string_lossy()])?
     };
     if !run.success() {
         bail!("the pnpm installer failed with exit code {}", run.code());

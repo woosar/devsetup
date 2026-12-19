@@ -43,32 +43,26 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
     ctx.ensure_prerequisites(".NET", &["libicu-dev"], &["icu"])?;
     adopt_user_dotnet(ctx);
 
-    ctx.out
-        .phase("A) Checking whether the .NET SDK is installed");
-    let in_channel = channel_sdks(&ctx.programs, channel);
+    ctx.phase("A) Checking whether the .NET SDK is installed");
+    let in_channel = channel_sdks(ctx, channel);
     let latest = latest_sdk(ctx, channel);
     match &latest {
-        Ok(version) => ctx
-            .out
-            .info(&format!("Newest .NET {channel} SDK: {version}")),
-        Err(err) => ctx.out.warn(&format!(
+        Ok(version) => ctx.info(&format!("Newest .NET {channel} SDK: {version}")),
+        Err(err) => ctx.warn(&format!(
             "Could not read the .NET release metadata: {err:#}"
         )),
     }
     let Some((current, location)) = newest(&in_channel) else {
         return install(ctx, channel, latest.ok().as_ref());
     };
-    ctx.out
-        .ok(&format!("SDK {current} found at {}", location.display()));
-    if ctx.args.skips_updates() {
-        ctx.out.skip("Update check suppressed by --skip-updates.");
-        ctx.out
-            .record("DotNet", Status::Skipped, current.as_str(), "");
+    ctx.ok(&format!("SDK {current} found at {}", location.display()));
+    if ctx.args().skips_updates() {
+        ctx.skip("Update check suppressed by --skip-updates.");
+        ctx.record("DotNet", Status::Skipped, current.as_str(), "");
         return Ok(());
     }
 
-    ctx.out
-        .phase(&format!("B) Checking for a newer .NET SDK {channel}"));
+    ctx.phase(&format!("B) Checking for a newer .NET SDK {channel}"));
     let owner = if location.starts_with(user_dir(ctx)) {
         SdkOwner::User
     } else {
@@ -76,7 +70,7 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
     };
     match SdkState::new(&current, latest.ok(), owner) {
         SdkState::Unknown => {
-            ctx.out.record(
+            ctx.record(
                 "DotNet",
                 Status::Skipped,
                 current.as_str(),
@@ -85,15 +79,12 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
             Ok(())
         }
         SdkState::UpToDate => {
-            ctx.out
-                .ok(&format!("SDK {channel} is up to date ({current})."));
-            ctx.out
-                .record("DotNet", Status::UpToDate, current.as_str(), "");
+            ctx.ok(&format!("SDK {channel} is up to date ({current})."));
+            ctx.record("DotNet", Status::UpToDate, current.as_str(), "");
             Ok(())
         }
         SdkState::Outdated { latest, owner } => {
-            ctx.out
-                .info(&format!("Update available: {current} -> {latest}"));
+            ctx.info(&format!("Update available: {current} -> {latest}"));
             match owner {
                 SdkOwner::User => update(ctx, channel, &current, &latest),
                 SdkOwner::SystemPackages => {
@@ -106,65 +97,56 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
 }
 
 fn user_dir(ctx: &Context) -> PathBuf {
-    ctx.platform.home().join(".dotnet")
+    ctx.home().join(".dotnet")
 }
 
 fn install(ctx: &mut Context, channel: &Channel, latest: Option<&Version>) -> Result<()> {
     let user_dir = user_dir(ctx).display().to_string();
-    ctx.out
-        .info(&format!("No {}.x SDK present.", channel.major()));
-    ctx.out
-        .phase(&format!("B) Installing .NET SDK {channel} into {user_dir}"));
+    ctx.info(&format!("No {}.x SDK present.", channel.major()));
+    ctx.phase(&format!("B) Installing .NET SDK {channel} into {user_dir}"));
     let args = install_args(ctx, channel, latest);
     if ctx.dry_run() {
-        ctx.out
-            .act(&format!("would run: dotnet-install.sh {}", args.join(" ")));
+        ctx.act(&format!("would run: dotnet-install.sh {}", args.join(" ")));
         let detail = format!("SDK {channel}");
-        ctx.out.record("DotNet", Status::WouldInstall, "", &detail);
+        ctx.record("DotNet", Status::WouldInstall, "", &detail);
         return Ok(());
     }
     run_dotnet_install(ctx, &args)?;
     adopt_user_dotnet(ctx);
     let version = newest_version(ctx, channel);
-    ctx.out.ok(&format!("SDK {channel} installed ({version})."));
-    ctx.out
-        .record("DotNet", Status::Installed, &version, &user_dir);
+    ctx.ok(&format!("SDK {channel} installed ({version})."));
+    ctx.record("DotNet", Status::Installed, &version, &user_dir);
     Ok(())
 }
 
 fn leave_to_system(ctx: &mut Context, current: &Version, latest: &Version) {
-    let hint = ctx.packages.manager().upgrade_hint();
-    ctx.out.warn(&format!(
+    let hint = ctx.package_manager().upgrade_hint();
+    ctx.warn(&format!(
         "This SDK belongs to the system package manager; update it with: {hint}"
     ));
     let detail = format!("-> {latest} via system packages");
-    ctx.out
-        .record("DotNet", Status::Skipped, current.as_str(), &detail);
+    ctx.record("DotNet", Status::Skipped, current.as_str(), &detail);
 }
 
 fn update(ctx: &mut Context, channel: &Channel, current: &Version, latest: &Version) -> Result<()> {
-    ctx.out.phase("C) Updating the .NET SDK");
+    ctx.phase("C) Updating the .NET SDK");
     let args = install_args(ctx, channel, Some(latest));
     if ctx.dry_run() {
-        ctx.out
-            .act(&format!("would run: dotnet-install.sh {}", args.join(" ")));
+        ctx.act(&format!("would run: dotnet-install.sh {}", args.join(" ")));
         let detail = format!("-> {latest}");
-        ctx.out
-            .record("DotNet", Status::WouldUpdate, current.as_str(), &detail);
+        ctx.record("DotNet", Status::WouldUpdate, current.as_str(), &detail);
         return Ok(());
     }
     run_dotnet_install(ctx, &args)?;
     let new = newest_version(ctx, channel);
-    ctx.out.ok(&format!("SDK updated: {current} -> {new}"));
-    ctx.out
-        .record("DotNet", Status::Updated, &new, &format!("was {current}"));
+    ctx.ok(&format!("SDK updated: {current} -> {new}"));
+    ctx.record("DotNet", Status::Updated, &new, &format!("was {current}"));
     Ok(())
 }
 
 /// The newest installed SDK of the channel, as text for the output.
 fn newest_version(ctx: &Context, channel: &Channel) -> String {
-    newest(&channel_sdks(&ctx.programs, channel))
-        .map_or_else(String::new, |(version, _)| version.to_string())
+    newest(&channel_sdks(ctx, channel)).map_or_else(String::new, |(version, _)| version.to_string())
 }
 
 /// Puts `~/.dotnet` first and sets DOTNET_ROOT, so this run uses the user-local SDK and
@@ -172,9 +154,8 @@ fn newest_version(ctx: &Context, channel: &Channel) -> String {
 fn adopt_user_dotnet(ctx: &mut Context) {
     let user_dir = user_dir(ctx);
     if user_dir.join("dotnet").is_file() {
-        ctx.programs
-            .set_env("DOTNET_ROOT", &user_dir.to_string_lossy());
-        ctx.programs.refresh_path(&ctx.platform);
+        ctx.set_program_env("DOTNET_ROOT", &user_dir.to_string_lossy());
+        ctx.refresh_path();
     }
 }
 
@@ -215,7 +196,7 @@ fn run_dotnet_install(ctx: &Context, args: &[String]) -> Result<()> {
     let argv: Vec<&str> = std::iter::once(script.as_str())
         .chain(args.iter().map(String::as_str))
         .collect();
-    let run = ctx.programs.run_attached("bash", &argv)?;
+    let run = ctx.run_attached("bash", &argv)?;
     if !run.success() {
         bail!("dotnet-install.sh failed with exit code {}", run.code());
     }

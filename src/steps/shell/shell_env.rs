@@ -128,12 +128,12 @@ enum Shell {
 /// the kubeconfig wiring. Every piece checks at shell start-up whether its tool exists, so
 /// the block is the same no matter which steps ran, and `--only` can never drop a part.
 pub fn run(ctx: &mut Context) -> Result<()> {
-    let home = ctx.platform.home().to_path_buf();
+    let home = ctx.home().to_path_buf();
     let zshrc = home.join(".zshrc");
     if zshrc.is_file() {
         update_rc(ctx, &zshrc, Shell::Zsh)?;
     } else {
-        ctx.out.info("no ~/.zshrc; skipping it");
+        ctx.info("no ~/.zshrc; skipping it");
     }
     // bash is always there, and scripts or other users may still start it.
     update_rc(ctx, &home.join(".bashrc"), Shell::Bash)?;
@@ -195,8 +195,8 @@ fn update_rc(ctx: &mut Context, path: &Path, shell: Shell) -> Result<()> {
     }
 
     if text == original {
-        ctx.out.ok(&format!("{} is current", path.display()));
-        ctx.out.record(&tool, Status::UpToDate, "", "");
+        ctx.ok(&format!("{} is current", path.display()));
+        ctx.record(&tool, Status::UpToDate, "", "");
         return Ok(());
     }
     let reason = if migrated {
@@ -210,7 +210,7 @@ fn update_rc(ctx: &mut Context, path: &Path, shell: Shell) -> Result<()> {
     } else {
         Status::Updated
     };
-    ctx.out.record(&tool, status, "", reason);
+    ctx.record(&tool, status, "", reason);
     Ok(())
 }
 

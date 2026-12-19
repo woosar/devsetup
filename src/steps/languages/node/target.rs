@@ -16,7 +16,7 @@ pub enum NodeTarget {
 impl NodeTarget {
     /// Asks nodejs.org which release `latest` or `lts` is.
     pub fn resolve(ctx: &Context) -> Self {
-        let request = ctx.args.node();
+        let request = ctx.args().node();
         let release = match request {
             NodeRequest::Exact(version) => Some(version.clone()),
             NodeRequest::Latest | NodeRequest::Lts => newest_release(ctx, request),

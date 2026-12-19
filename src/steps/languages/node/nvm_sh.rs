@@ -4,7 +4,6 @@ use anyhow::{Context as _, Result, bail};
 
 use crate::context::Context;
 use crate::output::Status;
-use crate::programs::Programs;
 use crate::steps::languages::node::corepack::corepack;
 use crate::steps::languages::node::runner::{Runner, nvm_shell};
 use crate::steps::languages::node::shared::{
@@ -62,9 +61,9 @@ pub fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
 }
 
 fn nvm_dir(ctx: &Context) -> PathBuf {
-    ctx.env
+    ctx.env()
         .nvm_dir()
-        .unwrap_or_else(|| ctx.platform.home().join(".nvm"))
+        .unwrap_or_else(|| ctx.home().join(".nvm"))
 }
 
 fn is_nvm_installed(dir: &Path) -> bool {
@@ -72,29 +71,26 @@ fn is_nvm_installed(dir: &Path) -> bool {
 }
 
 fn ensure_nvm(ctx: &mut Context, dir: &Path) -> Result<()> {
-    ctx.out.phase("A) Checking whether nvm is installed");
+    ctx.phase("A) Checking whether nvm is installed");
     let installed = is_nvm_installed(dir)
-        .then(|| nvm_version(&ctx.programs, dir, "nvm --version"))
+        .then(|| nvm_version(ctx, dir, "nvm --version"))
         .flatten();
     if let Some(version) = &installed
-        && ctx.args.skips_updates()
+        && ctx.args().skips_updates()
     {
-        ctx.out
-            .ok(&format!("nvm {version} found in {}", dir.display()));
-        ctx.out.record("nvm", Status::Skipped, version.as_str(), "");
+        ctx.ok(&format!("nvm {version} found in {}", dir.display()));
+        ctx.record("nvm", Status::Skipped, version.as_str(), "");
         return Ok(());
     }
     match NvmAction::new(installed, ctx.github_latest_tag("nvm-sh/nvm"))? {
         NvmAction::Keep(version) => {
-            ctx.out.ok(&format!("nvm {version} is up to date."));
-            ctx.out
-                .record("nvm", Status::UpToDate, version.as_str(), "");
+            ctx.ok(&format!("nvm {version} is up to date."));
+            ctx.record("nvm", Status::UpToDate, version.as_str(), "");
             Ok(())
         }
         NvmAction::CannotCheck(version) => {
-            ctx.out
-                .warn("Could not reach GitHub; cannot check for a newer nvm.");
-            ctx.out.record(
+            ctx.warn("Could not reach GitHub; cannot check for a newer nvm.");
+            ctx.record(
                 "nvm",
                 Status::Skipped,
                 version.as_str(),
@@ -103,7 +99,7 @@ fn ensure_nvm(ctx: &mut Context, dir: &Path) -> Result<()> {
             Ok(())
         }
         NvmAction::Install { tag } => {
-            ctx.out.phase(&format!("B) Installing nvm {tag}"));
+            ctx.phase(&format!("B) Installing nvm {tag}"));
             if ctx.dry_run() {
                 preview_nvm(ctx, Status::WouldInstall, "", &tag);
                 return Ok(());
@@ -111,7 +107,7 @@ fn ensure_nvm(ctx: &mut Context, dir: &Path) -> Result<()> {
             install_nvm(ctx, dir, &tag, Status::Installed)
         }
         NvmAction::Update { from, tag } => {
-            ctx.out.phase(&format!("B) Updating nvm {tag}"));
+            ctx.phase(&format!("B) Updating nvm {tag}"));
             if ctx.dry_run() {
                 preview_nvm(ctx, Status::WouldUpdate, from.as_str(), &tag);
                 return Ok(());
@@ -122,9 +118,8 @@ fn ensure_nvm(ctx: &mut Context, dir: &Path) -> Result<()> {
 }
 
 fn preview_nvm(ctx: &mut Context, status: Status, current: &str, tag: &str) {
-    ctx.out
-        .act(&format!("would run the nvm {tag} install script"));
-    ctx.out.record("nvm", status, current, &format!("-> {tag}"));
+    ctx.act(&format!("would run the nvm {tag} install script"));
+    ctx.record("nvm", status, current, &format!("-> {tag}"));
 }
 
 /// Runs nvm's own install script, which also updates an existing nvm.
@@ -136,7 +131,7 @@ fn install_nvm(ctx: &mut Context, dir: &Path, tag: &str, status: Status) -> Resu
         &script,
     )?;
     // PROFILE=/dev/null: the shell-config step owns the rc files.
-    let run = ctx.programs.run_attached_with_env(
+    let run = ctx.run_attached_with_env(
         "bash",
         &[&script.to_string_lossy()],
         &[
@@ -150,18 +145,17 @@ fn install_nvm(ctx: &mut Context, dir: &Path, tag: &str, status: Status) -> Resu
             run.code()
         );
     }
-    ctx.out.ok(&format!("nvm {tag} ready in {}", dir.display()));
-    ctx.out.record("nvm", status, tag, "");
+    ctx.ok(&format!("nvm {tag} ready in {}", dir.display()));
+    ctx.record("nvm", status, tag, "");
     Ok(())
 }
 
 fn ensure_node(ctx: &mut Context, dir: &Path) -> Result<NodeHealth> {
-    ctx.out
-        .phase(&format!("Node ({}) via nvm", ctx.args.node()));
+    ctx.phase(&format!("Node ({}) via nvm", ctx.args().node()));
     let target = NodeTarget::resolve(ctx);
-    ctx.out.info(&format!("Target Node version: {target}"));
-    let active = nvm_version(&ctx.programs, dir, "nvm version default");
-    ctx.out.info(&format!(
+    ctx.info(&format!("Target Node version: {target}"));
+    let active = nvm_version(ctx, dir, "nvm version default");
+    ctx.info(&format!(
         "Default Node version: {}",
         active.as_ref().map_or("none", Version::as_str)
     ));
@@ -179,22 +173,20 @@ fn switch_node(
     target: NodeTarget,
     command: &str,
 ) -> Result<NodeHealth> {
-    ctx.out.info(&format!("nvm install {target}"));
-    let run = nvm_shell(&ctx.programs, dir, command).context("bash could not be started")?;
+    ctx.info(&format!("nvm install {target}"));
+    let run = nvm_shell(ctx, dir, command).context("bash could not be started")?;
     for line in system::clean_lines(&run.combined()) {
-        ctx.out.info(&format!("  {line}"));
+        ctx.info(&format!("  {line}"));
     }
     if !run.success() {
         bail!("nvm install {target} failed with exit code {}", run.code());
     }
-    let now =
-        nvm_version(&ctx.programs, dir, "nvm version default").map_or(target, NodeTarget::Release);
-    if let Err(reason) = start_node(&ctx.programs, dir) {
-        ctx.out.fail(&format!(
+    let now = nvm_version(ctx, dir, "nvm version default").map_or(target, NodeTarget::Release);
+    if let Err(reason) = start_node(ctx, dir) {
+        ctx.fail(&format!(
             "Node {now} is installed but does not start: {reason}"
         ));
-        ctx.out
-            .record("Node", Status::Failed, &now.to_string(), &reason);
+        ctx.record("Node", Status::Failed, &now.to_string(), &reason);
         return Ok(NodeHealth::Broken);
     }
     report_node(ctx, active, &now);
@@ -203,9 +195,9 @@ fn switch_node(
 
 /// A build can install fine and still not start (e.g. a missing shared library). Returns what
 /// it said in that case.
-fn start_node(programs: &Programs, dir: &Path) -> Result<(), String> {
+fn start_node(ctx: &Context, dir: &Path) -> Result<(), String> {
     let script = "nvm use --silent default >/dev/null; node --version";
-    match nvm_shell(programs, dir, script) {
+    match nvm_shell(ctx, dir, script) {
         Some(run) if run.success() => Ok(()),
         Some(run) => Err(run.stderr().trim().to_string()),
         None => Err(String::new()),
@@ -213,8 +205,8 @@ fn start_node(programs: &Programs, dir: &Path) -> Result<(), String> {
 }
 
 /// The version that an nvm command prints.
-fn nvm_version(programs: &Programs, dir: &Path, command: &str) -> Option<Version> {
-    nvm_shell(programs, dir, command).and_then(|run| Version::find_in(run.stdout()))
+fn nvm_version(ctx: &Context, dir: &Path, command: &str) -> Option<Version> {
+    nvm_shell(ctx, dir, command).and_then(|run| Version::find_in(run.stdout()))
 }
 
 #[cfg(test)]

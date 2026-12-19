@@ -50,7 +50,7 @@ impl fmt::Display for Channel {
 /// index to learn whether it is still in preview, so it also works offline.
 pub fn resolve_channel(ctx: &Context, track: Track) -> Result<Channel> {
     let index = ctx.http_json(RELEASES_INDEX);
-    match ctx.args.dotnet() {
+    match ctx.args().dotnet() {
         DotNetChannel::Major(major) => {
             let known = index.map(|index| channels(&index)).unwrap_or_default();
             explicit_channel(major, &known, track)

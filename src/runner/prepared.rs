@@ -93,7 +93,7 @@ impl Prepared {
 
     /// The steps the options select, in run order.
     pub fn selected(&self) -> Vec<Step> {
-        select(&self.ctx.args, &self.steps)
+        select(self.ctx.args(), &self.steps)
     }
 
     /// The context, for the run to work with.

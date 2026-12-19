@@ -3,7 +3,7 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::options::OptionalPart;
 use crate::output::Status;
-use crate::programs::{CommandOutput, Programs};
+use crate::programs::CommandOutput;
 use crate::steps::languages::node::pnpm::{is_standalone_pnpm, standalone_pnpm};
 use crate::steps::languages::node::runner::Runner;
 use crate::system::Version;
@@ -30,35 +30,29 @@ impl PnpmChange {
 }
 
 pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<()> {
-    if !ctx.args.includes(OptionalPart::Corepack) {
-        ctx.out.skip("corepack and pnpm skipped by --no-corepack.");
+    if !ctx.args().includes(OptionalPart::Corepack) {
+        ctx.skip("corepack and pnpm skipped by --no-corepack.");
         return Ok(());
     }
-    ctx.out.phase("corepack (+ pnpm)");
+    ctx.phase("corepack (+ pnpm)");
     let latest_pnpm = latest_pnpm(ctx);
     // A standalone pnpm (its own installer, in PNPM_HOME) is kept standalone; corepack shims
     // on top of it would leave two pnpm installs fighting over PATH order.
-    if let Some(location) = ctx
-        .programs
-        .find("pnpm")
-        .filter(|path| is_standalone_pnpm(path))
-    {
+    if let Some(location) = ctx.find("pnpm").filter(|path| is_standalone_pnpm(path)) {
         return standalone_pnpm(ctx, &location, latest_pnpm.as_deref());
     }
     if ctx.dry_run() {
         preview(ctx, runner, latest_pnpm.as_deref());
         return Ok(());
     }
-    ctx.programs.refresh_path(&ctx.platform);
+    ctx.refresh_path();
     if !responds(ctx, runner, "node --version") {
-        ctx.out
-            .warn("node is not callable yet; skipping corepack. Open a new terminal and re-run.");
-        ctx.out
-            .record("pnpm", Status::Skipped, "", "node not on PATH");
+        ctx.warn("node is not callable yet; skipping corepack. Open a new terminal and re-run.");
+        ctx.record("pnpm", Status::Skipped, "", "node not on PATH");
         return Ok(());
     }
     if let Err(failure) = enable_corepack(ctx, runner, elevation_hint) {
-        ctx.out.record("corepack", Status::Failed, "", &failure);
+        ctx.record("corepack", Status::Failed, "", &failure);
         return Ok(());
     }
     activate_pnpm(ctx, runner);
@@ -72,18 +66,16 @@ fn latest_pnpm(ctx: &Context) -> Option<String> {
 }
 
 fn preview(ctx: &mut Context, runner: &Runner, latest: Option<&str>) {
-    let current = pnpm_version(&ctx.programs, runner);
+    let current = pnpm_version(ctx, runner);
     if let (Some(current), Some(latest)) = (&current, latest)
         && current.is_tagged(latest)
     {
-        ctx.out.ok(&format!("pnpm is up to date ({current})."));
-        ctx.out
-            .record("pnpm", Status::UpToDate, current.as_str(), "");
+        ctx.ok(&format!("pnpm is up to date ({current})."));
+        ctx.record("pnpm", Status::UpToDate, current.as_str(), "");
         return;
     }
-    ctx.out.act("would run: corepack enable");
-    ctx.out
-        .act("would run: corepack prepare pnpm@latest --activate");
+    ctx.act("would run: corepack enable");
+    ctx.act("would run: corepack prepare pnpm@latest --activate");
     let status = if current.is_some() {
         Status::WouldUpdate
     } else {
@@ -91,54 +83,51 @@ fn preview(ctx: &mut Context, runner: &Runner, latest: Option<&str>) {
     };
     let detail = latest.map_or_else(|| "via corepack".into(), |latest| format!("-> {latest}"));
     let current = current.as_ref().map_or("", Version::as_str);
-    ctx.out.record("pnpm", status, current, &detail);
+    ctx.record("pnpm", status, current, &detail);
 }
 
 /// Makes corepack available and enables it. The error is the short detail for its record.
 fn enable_corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<(), String> {
     // corepack is being unbundled from newer Node builds; npm can always fetch it.
     if !responds(ctx, runner, "corepack --version") {
-        ctx.out
-            .info("corepack is not bundled with this Node build; installing it via npm.");
+        ctx.info("corepack is not bundled with this Node build; installing it via npm.");
         run_checked(ctx, runner, "npm install -g corepack")
             .map_err(|code| format!("npm install exit {code}"))?;
-        ctx.programs.refresh_path(&ctx.platform);
+        ctx.refresh_path();
     }
 
-    ctx.out.info("corepack enable");
+    ctx.info("corepack enable");
     if let Err(code) = run_checked(ctx, runner, "corepack enable") {
         if !elevation_hint.is_empty() {
-            ctx.out.fail(elevation_hint);
+            ctx.fail(elevation_hint);
         }
         return Err(format!("enable exit {code}"));
     }
     let version = runner
-        .run(&ctx.programs, "corepack --version")
+        .run(ctx, "corepack --version")
         .and_then(|run| Version::find_in(run.stdout()));
     let version = version.as_ref().map_or("", Version::as_str);
-    ctx.out.ok(&format!("corepack enabled ({version})."));
-    ctx.out
-        .record("corepack", Status::UpToDate, version, "enabled");
+    ctx.ok(&format!("corepack enabled ({version})."));
+    ctx.record("corepack", Status::UpToDate, version, "enabled");
     Ok(())
 }
 
 /// Makes the newest pnpm the default for projects without their own "packageManager" pin.
 fn activate_pnpm(ctx: &mut Context, runner: &Runner) {
-    let before = pnpm_version(&ctx.programs, runner);
+    let before = pnpm_version(ctx, runner);
     if let Some(version) = &before {
-        ctx.out.info(&format!("pnpm {version} currently active."));
-        if ctx.args.skips_updates() {
-            ctx.out.skip("pnpm update suppressed by --skip-updates.");
-            ctx.out
-                .record("pnpm", Status::Skipped, version.as_str(), "");
+        ctx.info(&format!("pnpm {version} currently active."));
+        if ctx.args().skips_updates() {
+            ctx.skip("pnpm update suppressed by --skip-updates.");
+            ctx.record("pnpm", Status::Skipped, version.as_str(), "");
             return;
         }
     }
 
     // A no-op when that version is already active.
-    ctx.out.info("corepack prepare pnpm@latest --activate");
+    ctx.info("corepack prepare pnpm@latest --activate");
     if let Err(code) = run_checked(ctx, runner, "corepack prepare pnpm@latest --activate") {
-        ctx.out.record(
+        ctx.record(
             "pnpm",
             Status::Failed,
             before.as_ref().map_or("", Version::as_str),
@@ -146,63 +135,54 @@ fn activate_pnpm(ctx: &mut Context, runner: &Runner) {
         );
         return;
     }
-    ctx.programs.refresh_path(&ctx.platform);
-    let after = pnpm_version(&ctx.programs, runner);
+    ctx.refresh_path();
+    let after = pnpm_version(ctx, runner);
     report_pnpm(ctx, &PnpmChange::new(before, after));
 }
 
 fn report_pnpm(ctx: &mut Context, change: &PnpmChange) {
     match change {
         PnpmChange::NotCallable => {
-            ctx.out
-                .warn("pnpm was prepared but is not callable yet. Open a new terminal.");
-            ctx.out
-                .record("pnpm", Status::Installed, "", "restart terminal for PATH");
+            ctx.warn("pnpm was prepared but is not callable yet. Open a new terminal.");
+            ctx.record("pnpm", Status::Installed, "", "restart terminal for PATH");
         }
         PnpmChange::Installed(version) => {
-            ctx.out
-                .ok(&format!("pnpm {version} installed via corepack."));
-            ctx.out
-                .record("pnpm", Status::Installed, version.as_str(), "");
+            ctx.ok(&format!("pnpm {version} installed via corepack."));
+            ctx.record("pnpm", Status::Installed, version.as_str(), "");
         }
         PnpmChange::UpToDate(version) => {
-            ctx.out.ok(&format!("pnpm is up to date ({version})."));
-            ctx.out
-                .record("pnpm", Status::UpToDate, version.as_str(), "");
+            ctx.ok(&format!("pnpm is up to date ({version})."));
+            ctx.record("pnpm", Status::UpToDate, version.as_str(), "");
         }
         PnpmChange::Updated { from, to } => {
-            ctx.out.ok(&format!("pnpm updated: {from} -> {to}"));
-            ctx.out
-                .record("pnpm", Status::Updated, to.as_str(), &format!("was {from}"));
+            ctx.ok(&format!("pnpm updated: {from} -> {to}"));
+            ctx.record("pnpm", Status::Updated, to.as_str(), &format!("was {from}"));
         }
     }
 }
 
-fn pnpm_version(programs: &Programs, runner: &Runner) -> Option<Version> {
+fn pnpm_version(ctx: &Context, runner: &Runner) -> Option<Version> {
     runner
-        .run(programs, "pnpm --version")
+        .run(ctx, "pnpm --version")
         .filter(CommandOutput::success)
         .and_then(|run| Version::find_in(run.stdout()))
 }
 
 /// Whether a `--version` command works.
 fn responds(ctx: &Context, runner: &Runner, command: &str) -> bool {
-    runner
-        .run(&ctx.programs, command)
-        .is_some_and(|run| run.success())
+    runner.run(ctx, command).is_some_and(|run| run.success())
 }
 
 /// Runs a command that has to succeed. Otherwise it says so and returns the exit code, or -1
 /// if the command did not start.
 fn run_checked(ctx: &Context, runner: &Runner, command: &str) -> Result<(), i32> {
-    let code = match runner.run(&ctx.programs, command) {
+    let code = match runner.run(ctx, command) {
         Some(run) if run.success() => return Ok(()),
         Some(run) => run.code(),
         None => -1,
     };
     let command = command.trim_end_matches(" --activate");
-    ctx.out
-        .fail(&format!("{command} failed with exit code {code}."));
+    ctx.fail(&format!("{command} failed with exit code {code}."));
     Err(code)
 }
 
