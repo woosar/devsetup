@@ -2,8 +2,9 @@ use std::sync::Mutex;
 
 use anyhow::{Result, bail};
 
-use crate::data_structures::{CommandOutput, LinuxFamily, Platform, Reporter};
-use crate::helpers;
+use crate::output::Reporter;
+use crate::programs::{self, CommandOutput};
+use crate::system::{self, LinuxFamily, Platform};
 
 static WINGET_LIST_CACHE: Mutex<Vec<(String, CommandOutput)>> = Mutex::new(Vec::new());
 
@@ -41,10 +42,10 @@ impl PackageManager {
     pub fn is_installed(self, package: &str) -> bool {
         match self {
             Self::Winget => winget_list(package).is_some_and(|run| run.code == 0),
-            Self::Apt => helpers::capture("dpkg-query", &["-W", "-f=${Status}", package])
+            Self::Apt => programs::capture("dpkg-query", &["-W", "-f=${Status}", package])
                 .is_some_and(|run| run.stdout.contains("install ok installed")),
             Self::Pacman => {
-                helpers::capture("pacman", &["-Q", package]).is_some_and(|run| run.code == 0)
+                programs::capture("pacman", &["-Q", package]).is_some_and(|run| run.code == 0)
             }
         }
     }
@@ -52,10 +53,10 @@ impl PackageManager {
     pub fn installed_version(self, package: &str) -> Option<String> {
         match self {
             Self::Winget => winget_versions(package).0,
-            Self::Apt => helpers::capture("dpkg-query", &["-W", "-f=${Version}", package])
+            Self::Apt => programs::capture("dpkg-query", &["-W", "-f=${Version}", package])
                 .filter(|run| run.code == 0)
                 .map(|run| run.stdout.trim().to_string()),
-            Self::Pacman => helpers::capture("pacman", &["-Q", package])
+            Self::Pacman => programs::capture("pacman", &["-Q", package])
                 .filter(|run| run.code == 0)
                 .and_then(|run| run.stdout.split_whitespace().nth(1).map(str::to_string)),
         }
@@ -65,7 +66,7 @@ impl PackageManager {
     pub fn available_version(self, package: &str) -> Option<String> {
         match self {
             Self::Winget => winget_versions(package).1,
-            Self::Apt => helpers::capture("apt-cache", &["policy", package])?
+            Self::Apt => programs::capture("apt-cache", &["policy", package])?
                 .stdout
                 .lines()
                 .find_map(|line| {
@@ -74,7 +75,7 @@ impl PackageManager {
                         .map(|value| value.trim().to_string())
                 })
                 .filter(|candidate| candidate != "(none)"),
-            Self::Pacman => helpers::capture("pacman", &["-Si", package])?
+            Self::Pacman => programs::capture("pacman", &["-Si", package])?
                 .stdout
                 .lines()
                 .find_map(|line| {
@@ -109,13 +110,13 @@ impl PackageManager {
                     return false;
                 };
                 if self == Self::Apt {
-                    helpers::capture(
+                    programs::capture(
                         "dpkg",
                         &["--compare-versions", &available, "gt", &installed],
                     )
                     .is_some_and(|run| run.code == 0)
                 } else {
-                    helpers::capture("vercmp", &[&available, &installed])
+                    programs::capture("vercmp", &[&available, &installed])
                         .is_some_and(|run| run.stdout.trim() == "1")
                 }
             }
@@ -208,7 +209,7 @@ fn winget_versions(package: &str) -> (Option<String>, Option<String>) {
     let Some(run) = winget_list(package).filter(|run| run.code == 0) else {
         return (None, None);
     };
-    let lines: Vec<String> = helpers::clean_lines(&run.stdout);
+    let lines: Vec<String> = system::clean_lines(&run.stdout);
     let Some(header_index) = lines
         .iter()
         .position(|line| line.trim_start().starts_with("Name") && line.contains("Version"))
@@ -255,7 +256,7 @@ fn winget_list(package: &str) -> Option<CommandOutput> {
     if let Some((_, run)) = cache.iter().find(|(id, _)| id == package) {
         return Some(run.clone());
     }
-    let run = helpers::capture("winget", &winget_query("list", package))?;
+    let run = programs::capture("winget", &winget_query("list", package))?;
     cache.push((package.to_string(), run.clone()));
     Some(run)
 }
@@ -278,12 +279,12 @@ fn run_winget(args: &[&str], out: &Reporter) -> Result<()> {
         "--accept-source-agreements",
         "--disable-interactivity",
     ]);
-    let run = helpers::run_logged(out, "winget", &full)?;
+    let run = programs::run_logged(out, "winget", &full)?;
     if run.code == 0 {
         return Ok(());
     }
     // winget's own code for any installer failure says nothing; the installer's log does.
-    let installer_log = helpers::clean_lines(&run.stdout).iter().find_map(|line| {
+    let installer_log = system::clean_lines(&run.stdout).iter().find_map(|line| {
         line.trim()
             .strip_prefix("Installer log is available at:")
             .map(|path| path.trim().to_string())
@@ -298,13 +299,13 @@ fn run_winget(args: &[&str], out: &Reporter) -> Result<()> {
 /// Runs a package-manager command as root, with the terminal attached so sudo can ask
 /// for the password and the manager can show its progress.
 fn run_root(args: &[&str], out: &Reporter) -> Result<()> {
-    let (program, rest): (&str, Vec<&str>) = if helpers::is_root() {
+    let (program, rest): (&str, Vec<&str>) = if programs::is_root() {
         (args[0], args[1..].to_vec())
     } else {
         ("sudo", args.to_vec())
     };
     out.info(&format!("{program} {}", rest.join(" ")));
-    match helpers::run_attached(program, &rest)? {
+    match programs::run_attached(program, &rest)? {
         CommandOutput { code: 0, .. } => Ok(()),
         CommandOutput { code, .. } => bail!("{} exited with code {code}", args[0]),
     }

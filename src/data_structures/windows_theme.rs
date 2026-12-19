@@ -4,9 +4,13 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Map, Value, json};
 
-use crate::data_structures::palette::Palette;
-use crate::data_structures::{Context, PackageManager, Status};
-use crate::helpers;
+use crate::context::Context;
+use crate::install;
+use crate::options::palette::Palette;
+use crate::output::Status;
+use crate::packages::PackageManager;
+use crate::programs;
+use crate::system;
 
 const WT_TOOL: &str = "Windows Terminal theme";
 const WT_APP_TOOL: &str = "Windows Terminal";
@@ -120,7 +124,7 @@ fn local_app_data(ctx: &Context) -> PathBuf {
 /// `%LOCALAPPDATA%` of the Windows user as a WSL path. The Windows folders are not on the
 /// search PATH under WSL (see `refresh_path`), so cmd.exe is called by its full path.
 fn wsl_local_app_data() -> Option<PathBuf> {
-    let windows = helpers::capture(
+    let windows = programs::capture(
         "/mnt/c/Windows/System32/cmd.exe",
         &["/d", "/c", "echo %LOCALAPPDATA%"],
     )
@@ -131,7 +135,7 @@ fn wsl_local_app_data() -> Option<PathBuf> {
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.contains('%'))?
         .to_string();
-    let linux = helpers::capture("wslpath", &["-u", &windows]).filter(|run| run.success())?;
+    let linux = programs::capture("wslpath", &["-u", &windows]).filter(|run| run.success())?;
     Some(PathBuf::from(linux.stdout.trim())).filter(|path| path.is_dir())
 }
 
@@ -167,7 +171,7 @@ fn theme_settings_file(ctx: &Context, path: &PathBuf, palette: &Palette) -> Resu
         fs::create_dir_all(parent)?;
     }
     let text = serde_json::to_string_pretty(&themed)? + "\n";
-    helpers::write_if_changed(ctx, path, &text, "Windows Terminal color scheme")
+    install::write_if_changed(ctx, path, &text, "Windows Terminal color scheme")
 }
 
 /// Windows Terminal accepts comments and trailing commas; serde_json does not.
@@ -353,7 +357,7 @@ pub fn console_colors(ctx: &mut Context, palette: &Palette) -> Result<()> {
 
 /// HKCU\Console plus each subkey that overrides the colour table.
 fn console_keys() -> Vec<String> {
-    let listing = helpers::capture("reg", &["query", CONSOLE_KEY])
+    let listing = programs::capture("reg", &["query", CONSOLE_KEY])
         .map(|run| run.stdout)
         .unwrap_or_default();
     let subkeys = listing
@@ -369,7 +373,7 @@ fn console_keys() -> Vec<String> {
 
 /// The key's 16 ColorTable values; missing ones read as 0.
 fn color_table(key: &str) -> [u32; 16] {
-    let listing = helpers::capture("reg", &["query", key])
+    let listing = programs::capture("reg", &["query", key])
         .map(|run| run.stdout)
         .unwrap_or_default();
     let mut table = [0u32; 16];
@@ -396,7 +400,7 @@ fn parse_color_value(line: &str) -> Option<(usize, u32)> {
 fn write_color_table(key: &str, table: &[u32; 16]) -> Result<()> {
     for (index, value) in table.iter().enumerate() {
         let name = format!("{COLOR_TABLE}{index:02}");
-        helpers::capture(
+        programs::capture(
             "reg",
             &[
                 "add",
@@ -419,13 +423,13 @@ fn write_color_table(key: &str, table: &[u32; 16]) -> Result<()> {
 fn backup_console(ctx: &Context) -> Result<()> {
     let path = local_app_data(ctx).join("devsetup").join(format!(
         "console-colors.bak-{}.reg",
-        helpers::utc_timestamp("%Y%m%d%H%M%S")
+        system::utc_timestamp("%Y%m%d%H%M%S")
     ));
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let path_text = path.display().to_string();
-    helpers::capture("reg", &["export", CONSOLE_KEY, &path_text, "/y"])
+    programs::capture("reg", &["export", CONSOLE_KEY, &path_text, "/y"])
         .filter(|run| run.success())
         .context("reg export HKCU\\Console failed")?;
     ctx.out.info(&format!(
@@ -437,7 +441,7 @@ fn backup_console(ctx: &Context) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_structures::palette::OSAKA_JADE;
+    use crate::options::palette::OSAKA_JADE;
 
     #[test]
     fn reads_settings_with_comments_and_trailing_commas() {

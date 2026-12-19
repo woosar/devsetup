@@ -3,8 +3,13 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::data_structures::{Context, Platform, Status, Step, THEME_SLUGS};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::install;
+use crate::options::THEME_SLUGS;
+use crate::output::Status;
+use crate::programs;
+use crate::system::{self, Platform};
 
 const OH_MY_POSH_ID: &str = "JanDeDobbeleer.OhMyPosh";
 const THEME: &str = include_str!("../../assets/powerlevel10k_lean.omp.json");
@@ -33,7 +38,7 @@ impl Step for PromptStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        helpers::ensure_system_package(
+        install::ensure_system_package(
             ctx,
             "oh-my-posh",
             OH_MY_POSH_ID,
@@ -48,12 +53,12 @@ impl Step for PromptStep {
             .join(".config")
             .join("ohmyposh")
             .join("powerlevel10k_lean.omp.json");
-        helpers::ensure_file(ctx, "omp theme", &theme, THEME)?;
+        install::ensure_file(ctx, "omp theme", &theme, THEME)?;
 
         ctx.out.phase(&format!("{MODULE} module"));
         let shells: Vec<&str> = ["powershell", "pwsh"]
             .into_iter()
-            .filter(|shell| helpers::find_program(shell).is_some())
+            .filter(|shell| programs::find_program(shell).is_some())
             .collect();
         for shell in &shells {
             terminal_icons(ctx, shell)?;
@@ -70,7 +75,7 @@ impl Step for PromptStep {
                 continue;
             };
             ctx.out.info(&format!("{shell}: {}", path.display()));
-            helpers::ensure_file(ctx, &format!("{shell} profile"), &path, &profile())?;
+            install::ensure_file(ctx, &format!("{shell} profile"), &path, &profile())?;
         }
         Ok(())
     }
@@ -83,7 +88,7 @@ fn profile() -> String {
 }
 
 fn powershell(shell: &str, script: &str) -> Option<String> {
-    helpers::capture(
+    programs::capture(
         shell,
         &["-NoProfile", "-NonInteractive", "-Command", script],
     )
@@ -114,7 +119,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
             return Ok(());
         }
         (Some(version), Some(latest))
-            if helpers::version_at_least(version, latest) != Some(false) =>
+            if system::version_at_least(version, latest) != Some(false) =>
         {
             ctx.out.ok(&format!("{tool} is up to date ({version})."));
             ctx.out.record(&tool, Status::UpToDate, version, "");
@@ -154,7 +159,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
         "Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null; \
          Install-Module {MODULE} -Scope CurrentUser -Force -AllowClobber"
     );
-    let run = helpers::run_logged(
+    let run = programs::run_logged(
         &ctx.out,
         shell,
         &["-NoProfile", "-NonInteractive", "-Command", &script],
@@ -234,7 +239,7 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
             .record("Nerd Font", Status::WouldInstall, "", "Meslo");
         return Ok(());
     }
-    let run = helpers::run_logged(
+    let run = programs::run_logged(
         &ctx.out,
         "oh-my-posh",
         &["font", "install", "meslo", "--headless"],

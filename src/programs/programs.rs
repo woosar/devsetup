@@ -1,0 +1,385 @@
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+
+use anyhow::{Context as _, Result};
+
+use crate::output::{Event, LineKind, Reporter, log_line, publish, publishing};
+use crate::programs::CommandOutput;
+use crate::programs::registry::{RegistryScope, registry_env, registry_value};
+use crate::system::{Platform, clean_lines, first_version};
+
+/// The PATH every child process gets and `find_program` searches. Kept here instead of in
+/// the process environment (`set_var` is unsafe) and refreshed after installs.
+static SEARCH_PATH: Mutex<Option<OsString>> = Mutex::new(None);
+
+/// Extra environment for every child process, e.g. `WSL_UTF8=1`.
+static EXTRA_ENV: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+pub fn set_extra_env(key: &str, value: &str) {
+    let mut env = EXTRA_ENV
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    env.retain(|(existing, _)| existing != key);
+    env.push((key.to_string(), value.to_string()));
+}
+
+fn command(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    if let Some(path) = SEARCH_PATH
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone()
+    {
+        command.env("PATH", path);
+    }
+    for (key, value) in EXTRA_ENV
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .iter()
+    {
+        command.env(key, value);
+    }
+    command
+}
+
+/// Runs a program to completion with its output captured. `None` if it cannot be started.
+pub fn capture(program: &str, args: &[&str]) -> Option<CommandOutput> {
+    capture_with_env(program, args, &[])
+}
+
+pub fn capture_with_env(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> Option<CommandOutput> {
+    let Some(resolved) = find_program(program) else {
+        log_line(&format!("    $ {program} {} -> not found", args.join(" ")));
+        return None;
+    };
+    let mut command = command(&resolved);
+    command.args(args).stdin(Stdio::null());
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let output = command.output().ok()?;
+    let code = output.status.code().unwrap_or(-1);
+    log_line(&format!(
+        "    $ {program} {} -> exit {code}",
+        args.join(" ")
+    ));
+    Some(CommandOutput {
+        code,
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
+/// Runs a program with stdin attached to the terminal (so sudo, chsh and installers can
+/// prompt), showing its output live and copying it into the run log. While a screen draws
+/// the output, the keyboard stays with the screen and the program gets no stdin.
+pub fn run_attached(program: &str, args: &[&str]) -> Result<CommandOutput> {
+    run_attached_with_env(program, args, &[])
+}
+
+pub fn run_attached_with_env(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> Result<CommandOutput> {
+    let stdin = if publishing() {
+        Stdio::null()
+    } else {
+        Stdio::inherit()
+    };
+    run_streamed(program, args, env, stdin)
+}
+
+/// Announces and runs a non-interactive program, showing its output live and copying it
+/// into the run log. The output is also returned for callers that inspect it.
+pub fn run_logged(out: &Reporter, program: &str, args: &[&str]) -> Result<CommandOutput> {
+    out.info(&format!("{program} {}", args.join(" ")));
+    run_streamed(program, args, &[], Stdio::null())
+}
+
+fn run_streamed(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    stdin: Stdio,
+) -> Result<CommandOutput> {
+    let resolved =
+        find_program(program).with_context(|| format!("'{program}' was not found on PATH"))?;
+    let mut command = command(&resolved);
+    command
+        .args(args)
+        .stdin(stdin)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    log_line(&format!("    $ {program} {}", args.join(" ")));
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("'{program}' could not be started"))?;
+    let stdout = child.stdout.take().context("child stdout missing")?;
+    let stderr = child.stderr.take().context("child stderr missing")?;
+    let stdout_pump = std::thread::spawn(move || pump(stdout, io::stdout()));
+    let stderr_pump = std::thread::spawn(move || pump(stderr, io::stderr()));
+    let status = child
+        .wait()
+        .with_context(|| format!("waiting for '{program}' failed"))?;
+    let stdout = stdout_pump.join().unwrap_or_default();
+    let stderr = stderr_pump.join().unwrap_or_default();
+    let code = status.code().unwrap_or(-1);
+    log_line(&format!("    $ {program} -> exit {code}"));
+    Ok(CommandOutput {
+        code,
+        stdout,
+        stderr,
+    })
+}
+
+/// Copies a child's output to the terminal as it arrives (raw, so prompts without a newline
+/// show up at once), or to the screen line by line while one draws it, and writes it line
+/// by line into the log. Returns everything read.
+fn pump(mut source: impl Read, mut terminal: impl Write) -> String {
+    let mut buffer = [0u8; 8192];
+    let mut collected = Vec::new();
+    let mut pending: Vec<u8> = Vec::new();
+    loop {
+        let read = match source.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => read,
+        };
+        if !publishing() {
+            let _ = terminal.write_all(&buffer[..read]);
+            let _ = terminal.flush();
+        }
+        collected.extend_from_slice(&buffer[..read]);
+        pending.extend_from_slice(&buffer[..read]);
+        while let Some(position) = pending.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = pending.drain(..=position).collect();
+            log_output(&line);
+        }
+    }
+    if !pending.is_empty() {
+        log_output(&pending);
+    }
+    String::from_utf8_lossy(&collected).into_owned()
+}
+
+/// Logs one line of child output. For progress bars redrawn with `\r`, only the final state
+/// is kept.
+fn log_output(bytes: &[u8]) {
+    let text = String::from_utf8_lossy(bytes);
+    let text = text.trim_end_matches(['\n', '\r']);
+    let last = text.rsplit('\r').next().unwrap_or_default();
+    for line in clean_lines(last) {
+        log_line(&format!("      | {line}"));
+        publish(Event::Line {
+            kind: LineKind::Output,
+            text: line,
+        });
+    }
+}
+
+/// Resolves a program name against the search PATH (and PATHEXT on Windows).
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    let candidate = Path::new(name);
+    if candidate.components().count() > 1 {
+        return candidate.is_file().then(|| candidate.to_path_buf());
+    }
+    let path = SEARCH_PATH
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone()
+        .or_else(|| std::env::var_os("PATH"))?;
+    let extensions: Vec<String> = if cfg!(windows) {
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        pathext
+            .split(';')
+            .filter(|ext| !ext.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    } else {
+        vec![String::new()]
+    };
+    for dir in std::env::split_paths(&path) {
+        for extension in &extensions {
+            let file = dir.join(format!("{name}{extension}"));
+            if file.is_file() {
+                return Some(file);
+            }
+        }
+    }
+    None
+}
+
+/// Rebuilds the search PATH after installs. On Windows the registry PATH (machine + user)
+/// is re-read, since installers only write it there; well-known user tool directories are
+/// added on every platform because first-time installers do not register them yet.
+pub fn refresh_path(platform: &Platform) {
+    let mut entries: Vec<PathBuf> = Vec::new();
+    let home = &platform.home;
+    if platform.is_windows() {
+        // nvm-windows registers %NVM_HOME%;%NVM_SYMLINK% unexpanded, so adopt those first.
+        for name in ["NVM_HOME", "NVM_SYMLINK"] {
+            if let Some(value) = registry_env(name) {
+                set_extra_env(name, &value);
+            }
+        }
+        for scope in [RegistryScope::Machine, RegistryScope::User] {
+            if let Some(path) = registry_value(scope, "Path") {
+                entries.extend(std::env::split_paths(&expand_windows_vars(&path)));
+            }
+        }
+        if entries.is_empty() {
+            entries.extend(std::env::split_paths(
+                &std::env::var_os("PATH").unwrap_or_default(),
+            ));
+        }
+        let extra = [
+            home.join(".cargo\\bin"),
+            home.join(".local\\bin"),
+            home.join(".dotnet\\tools"),
+        ];
+        entries.extend(extra);
+        for name in ["NVM_HOME", "NVM_SYMLINK"] {
+            if let Some(value) = extra_env(name) {
+                entries.push(PathBuf::from(value));
+            }
+        }
+    } else {
+        let first = [
+            home.join(".local/bin"),
+            home.join(".cargo/bin"),
+            home.join(".dotnet"),
+            home.join(".dotnet/tools"),
+        ];
+        entries.extend(first.into_iter().filter(|dir| dir.is_dir()));
+        // WSL appends the Windows PATH (/mnt/c/...); its tools must never count as Linux installs.
+        let inherited = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .collect::<Vec<_>>();
+        entries.extend(
+            inherited
+                .into_iter()
+                .filter(|dir| !(platform.is_wsl && dir.starts_with("/mnt/"))),
+        );
+    }
+
+    let mut unique: Vec<PathBuf> = Vec::new();
+    for entry in entries {
+        if !entry.as_os_str().is_empty() && !unique.contains(&entry) {
+            unique.push(entry);
+        }
+    }
+    if let Ok(joined) = std::env::join_paths(unique) {
+        *SEARCH_PATH
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = Some(joined);
+    }
+}
+
+fn extra_env(name: &str) -> Option<String> {
+    EXTRA_ENV
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.clone())
+}
+
+/// Expands `%NAME%` references against the extra environment, then the process environment.
+pub fn expand_windows_vars(text: &str) -> OsString {
+    let mut result = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('%') {
+        result.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('%') {
+            Some(end) => {
+                let name = &after[..end];
+                match extra_env(name).or_else(|| std::env::var(name).ok()) {
+                    Some(value) => result.push_str(&value),
+                    None => result.push_str(&format!("%{name}%")),
+                }
+                rest = &after[end + 1..];
+            }
+            None => {
+                result.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    result.push_str(rest);
+    OsString::from(result)
+}
+
+pub fn is_root() -> bool {
+    !cfg!(windows) && capture("id", &["-u"]).is_some_and(|run| run.stdout.trim() == "0")
+}
+
+/// Whether this Windows process runs elevated (`net session` needs admin rights).
+pub fn is_elevated_windows() -> bool {
+    capture("net", &["session"]).is_some_and(|run| run.success())
+}
+
+/// Windows: the programs (other than devsetup) running from `dir` or below, as
+/// `bash.exe ×2, grep.exe`. Installers cannot replace a running exe, and winget reports that
+/// only as a generic "installer failed" (Git's even defaults its Retry/Cancel box to Cancel).
+/// Empty when nothing runs there or the process list cannot be read.
+pub fn busy_programs(dir: &Path) -> String {
+    if !cfg!(windows) {
+        return String::new();
+    }
+    let prefix =
+        format!("{}\\", dir.display().to_string().trim_end_matches('\\')).replace('\'', "''");
+    let script = format!(
+        "Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith('{prefix}', 'OrdinalIgnoreCase') }} | ForEach-Object {{ \"$($_.ProcessId) $($_.Name)\" }}"
+    );
+    let Some(run) = capture(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", &script],
+    )
+    .filter(|run| run.success()) else {
+        return String::new();
+    };
+    let own = std::process::id().to_string();
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for (pid, name) in run
+        .stdout
+        .lines()
+        .filter_map(|line| line.trim().split_once(' '))
+    {
+        if pid == own {
+            continue;
+        }
+        match counts
+            .iter_mut()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        {
+            Some((_, count)) => *count += 1,
+            None => counts.push((name.to_string(), 1)),
+        }
+    }
+    counts
+        .iter()
+        .map(|(name, count)| {
+            if *count > 1 {
+                format!("{name} ×{count}")
+            } else {
+                name.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Runs `program args` and returns the first version in its output.
+pub fn tool_version(program: &str, args: &[&str]) -> Option<String> {
+    capture(program, args).and_then(|run| first_version(&run.combined()))
+}

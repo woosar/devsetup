@@ -3,8 +3,13 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
-use crate::data_structures::{Context, PackageManager, Platform, Status, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::install;
+use crate::output::Status;
+use crate::packages::PackageManager;
+use crate::programs;
+use crate::system::Platform;
 
 /// Visual Studio Build Tools 2026. Older Build Tools or a full Visual Studio with the C++
 /// workload satisfy the step too; only this one is installed when nothing is there.
@@ -77,9 +82,9 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
         ctx.out.record("Build", Status::WouldInstall, "", package);
         return Ok(());
     }
-    helpers::ensure_package_lists(ctx)?;
+    install::ensure_package_lists(ctx)?;
     manager.install(package, &ctx.out)?;
-    helpers::refresh_path(&ctx.platform);
+    programs::refresh_path(&ctx.platform);
     let gcc = gcc_version();
     ctx.out.ok(&format!("{package} installed (gcc {gcc})."));
     ctx.out.record("Build", Status::Installed, &gcc, package);
@@ -87,7 +92,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
 }
 
 fn gcc_version() -> String {
-    helpers::tool_version("gcc", &["--version"]).unwrap_or_else(|| "unknown".into())
+    programs::tool_version("gcc", &["--version"]).unwrap_or_else(|| "unknown".into())
 }
 
 fn run_windows(ctx: &mut Context) -> Result<()> {
@@ -135,7 +140,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
         }
         let setup = installer_dir().join("setup.exe");
         let setup = setup.to_string_lossy();
-        let run = helpers::run_logged(
+        let run = programs::run_logged(
             &ctx.out,
             &setup,
             &[
@@ -257,7 +262,8 @@ fn vswhere(filter: &[&str]) -> Vec<VsInstance> {
         args.extend(["-products", "*"]);
     }
     args.extend_from_slice(filter);
-    let Some(run) = helpers::capture(&vswhere.to_string_lossy(), &args).filter(|run| run.success())
+    let Some(run) =
+        programs::capture(&vswhere.to_string_lossy(), &args).filter(|run| run.success())
     else {
         return Vec::new();
     };

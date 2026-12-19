@@ -1,4 +1,4 @@
-use crate::data_structures::{THEME_SLUGS, saved_theme};
+use crate::options::{THEME_SLUGS, saved_theme};
 
 /// How one devsetup option is spelled on its command line.
 #[derive(Debug, Clone, Copy)]

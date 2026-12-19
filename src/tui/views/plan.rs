@@ -4,7 +4,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use crate::data_structures::StepInfo;
+use crate::runner::StepInfo;
 use crate::tui::data_structures::tone::SELECTED_BG;
 use crate::tui::data_structures::{
     App, Focus, OptionKind, OptionValue, Plan, SPECS, ScanState, Tone,

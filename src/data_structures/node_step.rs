@@ -3,8 +3,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
-use crate::data_structures::{CommandOutput, Context, PackageManager, Platform, Status, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::install;
+use crate::output::Status;
+use crate::packages::PackageManager;
+use crate::programs::{self, CommandOutput};
+use crate::system::{self, Platform};
 
 const NVM_WINDOWS_ID: &str = "CoreyButler.NVMforWindows";
 
@@ -27,7 +32,7 @@ impl Step for NodeStep {
     fn label(&self, ctx: &Context) -> String {
         let manager = if ctx.platform.is_windows() {
             "nvm-windows"
-        } else if helpers::find_program("mise").is_some() {
+        } else if programs::find_program("mise").is_some() {
             "mise"
         } else {
             "nvm"
@@ -45,7 +50,7 @@ impl Step for NodeStep {
     fn run(&self, ctx: &mut Context) -> Result<()> {
         if ctx.platform.is_windows() {
             run_windows(ctx)
-        } else if helpers::find_program("mise").is_some() {
+        } else if programs::find_program("mise").is_some() {
             run_mise(ctx)
         } else {
             run_nvm_sh(ctx)
@@ -104,8 +109,8 @@ fn report_node(ctx: &mut Context, before: &str, now: &str) {
 // ---------------------------------------------------------------------------
 
 fn nvm_windows(args: &[&str]) -> Vec<String> {
-    helpers::capture("nvm", args)
-        .map(|run| helpers::clean_lines(&run.combined()))
+    programs::capture("nvm", args)
+        .map(|run| system::clean_lines(&run.combined()))
         .unwrap_or_default()
 }
 
@@ -113,7 +118,7 @@ fn nvm_windows_installed() -> Vec<String> {
     // "nvm list" marks the active version with "*" and appends "(Currently using ...)".
     nvm_windows(&["list"])
         .iter()
-        .filter_map(|line| helpers::first_version(line.trim_start_matches(['*', ' '])))
+        .filter_map(|line| system::first_version(line.trim_start_matches(['*', ' '])))
         .filter(|version| version.split('.').count() == 3)
         .collect()
 }
@@ -131,10 +136,10 @@ fn nvm_windows_active() -> String {
 }
 
 fn run_windows(ctx: &mut Context) -> Result<()> {
-    let elevated = helpers::is_elevated_windows();
+    let elevated = programs::is_elevated_windows();
     let winget = PackageManager::Winget;
 
-    if helpers::find_program("nvm").is_none() {
+    if programs::find_program("nvm").is_none() {
         ctx.out
             .phase("A) Checking whether nvm (nvm-windows) is installed");
         ctx.out.info("nvm was not found on PATH.");
@@ -156,8 +161,8 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             return Ok(());
         }
         winget.install(NVM_WINDOWS_ID, &ctx.out)?;
-        helpers::refresh_path(&ctx.platform);
-        if helpers::find_program("nvm").is_none() {
+        programs::refresh_path(&ctx.platform);
+        if programs::find_program("nvm").is_none() {
             ctx.out.warn(
                 "nvm installed, but not yet visible on PATH. Open a new terminal and re-run.",
             );
@@ -165,22 +170,22 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
                 .record("nvm", Status::Installed, "", "restart terminal for PATH");
             return Ok(());
         }
-        let version = helpers::tool_version("nvm", &["version"]).unwrap_or_default();
+        let version = programs::tool_version("nvm", &["version"]).unwrap_or_default();
         ctx.out.ok(&format!("nvm {version} installed."));
         ctx.out.record("nvm", Status::Installed, &version, "");
     } else if !winget.is_installed(NVM_WINDOWS_ID) {
-        let version = helpers::tool_version("nvm", &["version"]).unwrap_or_default();
+        let version = programs::tool_version("nvm", &["version"]).unwrap_or_default();
         ctx.out.ok(&format!("nvm {version} found"));
         ctx.out
             .info("nvm is not winget-managed; leaving the nvm binary itself alone.");
         ctx.out
             .record("nvm", Status::Skipped, &version, "not winget-managed");
     } else {
-        helpers::ensure_system_package(ctx, "nvm", NVM_WINDOWS_ID, "nvm", &["version"])?;
+        install::ensure_system_package(ctx, "nvm", NVM_WINDOWS_ID, "nvm", &["version"])?;
     }
 
-    helpers::refresh_path(&ctx.platform);
-    if helpers::find_program("nvm").is_none() {
+    programs::refresh_path(&ctx.platform);
+    if programs::find_program("nvm").is_none() {
         ctx.out
             .warn("nvm not available yet; skipping Node. Re-run in a new terminal.");
         return Ok(());
@@ -246,7 +251,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
                 .warn("fail without admin rights (or Windows Developer Mode). Trying anyway.");
         }
         if !have_target {
-            helpers::run_logged(&ctx.out, "nvm", &["install", &target])?;
+            programs::run_logged(&ctx.out, "nvm", &["install", &target])?;
             // nvm-windows reports a failed download in its text and still exits 0.
             if target.starts_with(|character: char| character.is_ascii_digit())
                 && !nvm_windows_installed().contains(&target)
@@ -260,16 +265,16 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             }
         }
         // `nvm off` leaves the symlink unmanaged and makes `use` a silent no-op.
-        helpers::capture("nvm", &["on"]);
+        programs::capture("nvm", &["on"]);
         let use_version = if target.starts_with(|character: char| character.is_ascii_digit()) {
             target.clone()
         } else {
             let mut all = nvm_windows_installed();
-            all.sort_by_key(|version| helpers::version_parts(version));
+            all.sort_by_key(|version| system::version_parts(version));
             all.pop().unwrap_or(target.clone())
         };
-        helpers::run_logged(&ctx.out, "nvm", &["use", &use_version])?;
-        helpers::refresh_path(&ctx.platform);
+        programs::run_logged(&ctx.out, "nvm", &["use", &use_version])?;
+        programs::refresh_path(&ctx.platform);
         let now = nvm_windows_active();
         if now != use_version {
             ctx.out.fail(&format!(
@@ -308,8 +313,8 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
 fn run_mise(ctx: &mut Context) -> Result<()> {
     node_prerequisites(ctx)?;
     ctx.out.phase("A) Node is managed by mise");
-    let active = helpers::capture("mise", &["current", "node"])
-        .and_then(|run| helpers::first_version(&run.stdout))
+    let active = programs::capture("mise", &["current", "node"])
+        .and_then(|run| system::first_version(&run.stdout))
         .unwrap_or_default();
     ctx.out.info(&format!(
         "Global Node version: {}",
@@ -318,7 +323,7 @@ fn run_mise(ctx: &mut Context) -> Result<()> {
 
     let target = resolve_target(ctx).unwrap_or_else(|| ctx.args.node_version.clone());
     ctx.out.info(&format!("Target Node version: {target}"));
-    if !active.is_empty() && helpers::same_version(&active, &target) {
+    if !active.is_empty() && system::same_version(&active, &target) {
         report_node(ctx, &active, &active);
     } else if !active.is_empty() && ctx.args.skip_updates {
         ctx.out.skip("Node switch suppressed by --skip-updates.");
@@ -339,22 +344,23 @@ fn run_mise(ctx: &mut Context) -> Result<()> {
         ctx.out
             .record("Node", status, &active, &format!("-> {target}"));
     } else {
-        let run = helpers::run_logged(&ctx.out, "mise", &["use", "-g", &format!("node@{target}")])?;
+        let run =
+            programs::run_logged(&ctx.out, "mise", &["use", "-g", &format!("node@{target}")])?;
         if !run.success() {
             bail!(
                 "mise use -g node@{target} failed with exit code {}",
                 run.code
             );
         }
-        let now = helpers::capture("mise", &["current", "node"])
-            .and_then(|run| helpers::first_version(&run.stdout))
+        let now = programs::capture("mise", &["current", "node"])
+            .and_then(|run| system::first_version(&run.stdout))
             .unwrap_or(target);
         report_node(ctx, &active, &now);
     }
 
     corepack(ctx, &Runner::Mise, "")?;
     if !ctx.dry_run() {
-        helpers::capture("mise", &["reshim"]);
+        programs::capture("mise", &["reshim"]);
     }
     Ok(())
 }
@@ -375,12 +381,12 @@ fn nvm_shell(dir: &Path, script: &str) -> Option<CommandOutput> {
         "export NVM_DIR=\"{}\"; . \"$NVM_DIR/nvm.sh\" >/dev/null 2>&1; {script}",
         dir.display()
     );
-    helpers::capture("bash", &["-c", &full])
+    programs::capture("bash", &["-c", &full])
 }
 
 /// Official Node builds link libatomic, which minimal Debian/Ubuntu systems lack.
 fn node_prerequisites(ctx: &mut Context) -> Result<()> {
-    helpers::ensure_prerequisites(ctx, "Node", &["libatomic1"], &[])
+    install::ensure_prerequisites(ctx, "Node", &["libatomic1"], &[])
 }
 
 fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
@@ -392,7 +398,7 @@ fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
         .is_file()
         .then(|| nvm_shell(&dir, "nvm --version"))
         .flatten()
-        .and_then(|run| helpers::first_version(&run.stdout));
+        .and_then(|run| system::first_version(&run.stdout));
     let latest = ctx.github_latest_tag("nvm-sh/nvm");
 
     match (&installed_version, &latest) {
@@ -401,7 +407,7 @@ fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
                 .ok(&format!("nvm {version} found in {}", dir.display()));
             ctx.out.record("nvm", Status::Skipped, version, "");
         }
-        (Some(version), Ok(tag)) if helpers::same_version(version, tag) => {
+        (Some(version), Ok(tag)) if system::same_version(version, tag) => {
             ctx.out.ok(&format!("nvm {version} is up to date."));
             ctx.out.record("nvm", Status::UpToDate, version, "");
         }
@@ -434,7 +440,7 @@ fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
                     &format!("-> {tag}"),
                 );
             } else {
-                let temp = helpers::temp_dir("nvm")?;
+                let temp = system::temp_dir("nvm")?;
                 let script = temp.join("install.sh");
                 ctx.download(
                     &format!("https://raw.githubusercontent.com/nvm-sh/nvm/{tag}/install.sh"),
@@ -442,7 +448,7 @@ fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
                 )?;
                 // PROFILE=/dev/null: the shell-config step owns the rc files.
                 let dir_text = dir.to_string_lossy().into_owned();
-                let run = helpers::run_attached_with_env(
+                let run = programs::run_attached_with_env(
                     "bash",
                     &[&script.to_string_lossy()],
                     &[("PROFILE", "/dev/null"), ("NVM_DIR", &dir_text)],
@@ -471,14 +477,14 @@ fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
     let target = resolve_target(ctx).unwrap_or_else(|| ctx.args.node_version.clone());
     ctx.out.info(&format!("Target Node version: {target}"));
     let active = nvm_shell(&dir, "nvm version default")
-        .and_then(|run| helpers::first_version(&run.stdout))
+        .and_then(|run| system::first_version(&run.stdout))
         .unwrap_or_default();
     ctx.out.info(&format!(
         "Default Node version: {}",
         if active.is_empty() { "none" } else { &active }
     ));
 
-    if !active.is_empty() && helpers::same_version(&active, &target) {
+    if !active.is_empty() && system::same_version(&active, &target) {
         report_node(ctx, &active, &active);
     } else if !active.is_empty() && ctx.args.skip_updates {
         ctx.out.skip("Node switch suppressed by --skip-updates.");
@@ -506,14 +512,14 @@ fn run_nvm_sh(ctx: &mut Context) -> Result<()> {
             &format!("nvm install {target} && nvm alias default {target}"),
         );
         let run = run.ok_or_else(|| anyhow::anyhow!("bash could not be started"))?;
-        for line in helpers::clean_lines(&run.combined()) {
+        for line in system::clean_lines(&run.combined()) {
             ctx.out.info(&format!("  {line}"));
         }
         if !run.success() {
             bail!("nvm install {target} failed with exit code {}", run.code);
         }
         let now = nvm_shell(&dir, "nvm version default")
-            .and_then(|run| helpers::first_version(&run.stdout))
+            .and_then(|run| system::first_version(&run.stdout))
             .unwrap_or(target);
         // A build can install fine and still not start (e.g. a missing shared library).
         let check = nvm_shell(&dir, "nvm use --silent default >/dev/null; node --version");
@@ -547,11 +553,11 @@ impl Runner {
     fn run(&self, command: &str) -> Option<CommandOutput> {
         let parts: Vec<&str> = command.split_whitespace().collect();
         match self {
-            Runner::Direct => helpers::capture(parts[0], &parts[1..]),
+            Runner::Direct => programs::capture(parts[0], &parts[1..]),
             Runner::Mise => {
                 let mut args = vec!["exec", "--"];
                 args.extend(&parts);
-                helpers::capture("mise", &args)
+                programs::capture("mise", &args)
             }
             Runner::Nvm(dir) => nvm_shell(
                 dir,
@@ -573,16 +579,16 @@ fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<
         .and_then(|meta| meta["version"].as_str().map(str::to_string));
     // A standalone pnpm (its own installer, in PNPM_HOME) is kept standalone; corepack shims
     // on top of it would leave two pnpm installs fighting over PATH order.
-    if let Some(location) = helpers::find_program("pnpm").filter(|path| is_standalone_pnpm(path)) {
+    if let Some(location) = programs::find_program("pnpm").filter(|path| is_standalone_pnpm(path)) {
         return standalone_pnpm(ctx, &location, latest_pnpm.as_deref());
     }
     if ctx.dry_run() {
         let current = runner
             .run("pnpm --version")
             .filter(CommandOutput::success)
-            .and_then(|run| helpers::first_version(&run.stdout));
+            .and_then(|run| system::first_version(&run.stdout));
         match (&current, &latest_pnpm) {
-            (Some(current), Some(latest)) if helpers::same_version(current, latest) => {
+            (Some(current), Some(latest)) if system::same_version(current, latest) => {
                 ctx.out.ok(&format!("pnpm is up to date ({current})."));
                 ctx.out.record("pnpm", Status::UpToDate, current, "");
             }
@@ -609,7 +615,7 @@ fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<
         }
         return Ok(());
     }
-    helpers::refresh_path(&ctx.platform);
+    programs::refresh_path(&ctx.platform);
     if runner
         .run("node --version")
         .is_none_or(|run| !run.success())
@@ -642,7 +648,7 @@ fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<
             );
             return Ok(());
         }
-        helpers::refresh_path(&ctx.platform);
+        programs::refresh_path(&ctx.platform);
     }
 
     ctx.out.info("corepack enable");
@@ -664,7 +670,7 @@ fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<
     }
     let corepack_version = runner
         .run("corepack --version")
-        .and_then(|run| helpers::first_version(&run.stdout))
+        .and_then(|run| system::first_version(&run.stdout))
         .unwrap_or_default();
     ctx.out
         .ok(&format!("corepack enabled ({corepack_version})."));
@@ -675,7 +681,7 @@ fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<
         runner
             .run("pnpm --version")
             .filter(CommandOutput::success)
-            .and_then(|run| helpers::first_version(&run.stdout))
+            .and_then(|run| system::first_version(&run.stdout))
     };
     let before = pnpm_version(runner);
     if let Some(version) = &before {
@@ -704,7 +710,7 @@ fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<
         );
         return Ok(());
     }
-    helpers::refresh_path(&ctx.platform);
+    programs::refresh_path(&ctx.platform);
     match (before, pnpm_version(runner)) {
         (_, None) => {
             ctx.out
@@ -742,7 +748,7 @@ fn is_standalone_pnpm(path: &Path) -> bool {
 /// pnpm's official installer, never `pnpm self-update`: self-updating across a major version
 /// on Windows (11 -> 12) leaves the native binary unbuilt and pnpm unable to start.
 fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>) -> Result<()> {
-    let current = helpers::tool_version("pnpm", &["--version"]);
+    let current = programs::tool_version("pnpm", &["--version"]);
     match &current {
         Some(version) => ctx.out.ok(&format!(
             "standalone pnpm {version} found at {}",
@@ -764,7 +770,7 @@ fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>) -> 
             ctx.out.record("pnpm", Status::Skipped, &current_text, "");
             return Ok(());
         }
-        (Some(version), Some(latest)) if helpers::same_version(version, latest) => {
+        (Some(version), Some(latest)) if system::same_version(version, latest) => {
             ctx.out.ok(&format!("pnpm is up to date ({version})."));
             ctx.out
                 .record("pnpm", Status::UpToDate, version, "standalone");
@@ -796,10 +802,10 @@ fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>) -> 
         return Ok(());
     }
     run_pnpm_installer(ctx)?;
-    helpers::refresh_path(&ctx.platform);
+    programs::refresh_path(&ctx.platform);
 
     // Success means pnpm runs again, not merely that the installer exited 0.
-    match helpers::tool_version("pnpm", &["--version"]) {
+    match programs::tool_version("pnpm", &["--version"]) {
         Some(new) => {
             let detail = if current.is_some() {
                 format!("was {current_text}")
@@ -825,7 +831,7 @@ fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>) -> 
 
 fn run_pnpm_installer(ctx: &Context) -> Result<()> {
     let run = if ctx.platform.is_windows() {
-        helpers::run_logged(
+        programs::run_logged(
             &ctx.out,
             "powershell",
             &[
@@ -837,11 +843,11 @@ fn run_pnpm_installer(ctx: &Context) -> Result<()> {
             ],
         )?
     } else {
-        let temp = helpers::temp_dir("pnpm")?;
+        let temp = system::temp_dir("pnpm")?;
         let script = temp.join("install.sh");
         let result = ctx
             .download("https://get.pnpm.io/install.sh", &script)
-            .and_then(|()| helpers::run_attached("sh", &[&script.to_string_lossy()]));
+            .and_then(|()| programs::run_attached("sh", &[&script.to_string_lossy()]));
         let _ = fs::remove_dir_all(&temp);
         result?
     };

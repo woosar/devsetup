@@ -8,8 +8,10 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event as TerminalEvent, KeyEvent, KeyEventKind};
 
-use crate::data_structures::{CliArgs, Event, Outcome};
-use crate::helpers;
+use crate::options::CliArgs;
+use crate::output::{self, Event};
+use crate::programs;
+use crate::runner::{self, Outcome};
 use crate::tui::data_structures::{App, AppEvent, Suspend, TuiArgs};
 use crate::tui::views;
 
@@ -88,7 +90,7 @@ fn cli_args(options: Vec<String>) -> Result<CliArgs> {
 pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender<AppEvent>) {
     thread::spawn(move || {
         let listing = cli_args(options.clone())
-            .and_then(helpers::listing)
+            .and_then(runner::listing)
             .map_err(|err| format!("{err:#}"));
         let listed = listing.is_ok();
         let _ = tx.send(AppEvent::Listed {
@@ -102,7 +104,7 @@ pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender
         let events = tx.clone();
         let result = with_sink(
             move |event| drop(events.send(AppEvent::Scan { generation, event })),
-            || cli_args(scan_args).and_then(helpers::execute),
+            || cli_args(scan_args).and_then(runner::execute),
         );
         let _ = tx.send(AppEvent::Scanned { generation, result });
     });
@@ -114,7 +116,7 @@ pub fn start_run(options: Vec<String>, tx: Sender<AppEvent>) {
         let events = tx.clone();
         let result = with_sink(
             move |event| drop(events.send(AppEvent::Run(event))),
-            || cli_args(options).and_then(helpers::execute),
+            || cli_args(options).and_then(runner::execute),
         );
         let _ = tx.send(AppEvent::RunDone(result));
     });
@@ -125,9 +127,9 @@ fn with_sink(
     sink: impl Fn(Event) + Send + 'static,
     work: impl FnOnce() -> Result<Outcome>,
 ) -> Result<Outcome, String> {
-    helpers::set_sink(Some(Box::new(sink)));
+    output::set_sink(Some(Box::new(sink)));
     let result = work().map_err(|err| format!("{err:#}"));
-    helpers::set_sink(None);
+    output::set_sink(None);
     result
 }
 
@@ -147,7 +149,7 @@ fn confirm_sudo() -> bool {
 fn run_plain(app: &mut App) {
     let args = app.plan_args();
     println!("$ devsetup {}", args.join(" "));
-    if let Err(err) = helpers::run(args) {
+    if let Err(err) = runner::run(args) {
         println!("error: {err:#}");
     }
     println!("\npress Enter to return to the devsetup screen");
@@ -217,7 +219,7 @@ fn quoted(word: &str) -> String {
 }
 
 fn windows_terminal() -> Option<String> {
-    helpers::find_program("wt").map(|path| path.display().to_string())
+    programs::find_program("wt").map(|path| path.display().to_string())
 }
 
 fn schedule_restart() -> Result<()> {

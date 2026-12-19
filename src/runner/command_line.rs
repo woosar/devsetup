@@ -1,0 +1,43 @@
+use anyhow::Result;
+
+use crate::options::CliArgs;
+use crate::runner::refused::Refused;
+use crate::runner::{Listing, Outcome, execute, listing};
+
+/// The command-line entry: parses `args`, then lists or runs the steps on the console.
+pub fn run(args: Vec<String>) -> Result<i32> {
+    let Some(args) = CliArgs::parse(args)? else {
+        println!("{}", CliArgs::usage());
+        return Ok(0);
+    };
+    let result = if args.list {
+        listing(args).map(print_listing)
+    } else {
+        execute(args).map(print_log_path)
+    };
+    match result {
+        Err(err) if err.downcast_ref::<Refused>().is_some() => {
+            eprintln!("error: {err:#}");
+            Ok(2)
+        }
+        result => result,
+    }
+}
+
+fn print_listing(listing: Listing) -> i32 {
+    println!("steps on {}:", listing.platform);
+    for step in &listing.steps {
+        let marker = if step.runs { "*" } else { " " };
+        let track = if step.offers_prerelease { "[pre]" } else { "" };
+        println!("  {marker} {:16} {track:5} {}", step.id, step.label);
+    }
+    println!("\n(* = runs with the current options, [pre] = offers --prerelease)");
+    0
+}
+
+fn print_log_path(outcome: Outcome) -> i32 {
+    if let Some(log) = &outcome.log {
+        println!("  Full log: {}", log.display());
+    }
+    outcome.code
+}

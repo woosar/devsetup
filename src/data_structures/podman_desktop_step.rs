@@ -2,7 +2,11 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::data_structures::{Context, PackageManager, Platform, Status, Step};
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::output::Status;
+use crate::packages::PackageManager;
+use crate::system::Platform;
 
 const WINGET_ID: &str = "RedHat.Podman-Desktop";
 

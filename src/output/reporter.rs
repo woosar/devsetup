@@ -2,37 +2,13 @@ use std::fs;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
-use crate::data_structures::{Event, LineKind, Record};
-use crate::helpers;
+use crate::output::{
+    Event, LineKind, Record, Status, log_line, log_path, publish, publishing, start_log,
+};
+use crate::system::{user_name, utc_timestamp};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
-    Installed,
-    Updated,
-    UpToDate,
-    Skipped,
-    WouldInstall,
-    WouldUpdate,
-    Failed,
-}
-
-impl Status {
-    pub fn label(self) -> &'static str {
-        match self {
-            Status::Installed => "Installed",
-            Status::Updated => "Updated",
-            Status::UpToDate => "UpToDate",
-            Status::Skipped => "Skipped",
-            Status::WouldInstall => "WouldInstall",
-            Status::WouldUpdate => "WouldUpdate",
-            Status::Failed => "Failed",
-        }
-    }
-}
-
-/// Console output and the per-tool result table. Every line printed here also goes to the
-/// run log (see `helpers::start_log`), so the log is a full transcript of the run. While a
-/// screen has set an event sink (`helpers::set_sink`), lines go to it instead of the console.
+/// run log (see `output::start_log`), so the log is a full transcript of the run. While a
+/// screen has set an event sink (`output::set_sink`), lines go to it instead of the console.
 pub struct Reporter {
     color: bool,
     results: Vec<Record>,
@@ -51,7 +27,7 @@ impl Reporter {
 
     /// Creates `<dir>/devsetup_<timestamp>.log` and makes it the transcript of this run.
     pub fn start_log(&self, dir: PathBuf, mode: &str, platform: &str) {
-        let stamp = helpers::utc_timestamp("%Y-%m-%d_%H%M%S");
+        let stamp = utc_timestamp("%Y-%m-%d_%H%M%S");
         let mut path = dir.join(format!("devsetup_{stamp}.log"));
         let mut suffix = 1;
         while path.exists() {
@@ -61,13 +37,13 @@ impl Reporter {
         let header = format!(
             "devsetup run {} UTC\nmode: {mode}\nplatform: {platform}\nuser: {}\ncommand: {}\n\
              (times are UTC; lines starting with '$' are background queries, not shown on screen)\n",
-            helpers::utc_timestamp("%Y-%m-%d %H:%M:%S"),
-            helpers::user_name(),
+            utc_timestamp("%Y-%m-%d %H:%M:%S"),
+            user_name(),
             std::env::args().collect::<Vec<_>>().join(" "),
         );
         if let Err(err) = fs::create_dir_all(&dir)
             .map_err(anyhow::Error::from)
-            .and_then(|()| helpers::start_log(&path, &header))
+            .and_then(|()| start_log(&path, &header))
         {
             self.warn(&format!(
                 "cannot write log '{}': {err:#}; continuing without a log",
@@ -77,24 +53,24 @@ impl Reporter {
     }
 
     pub fn log_file(&self) -> Option<PathBuf> {
-        helpers::log_path()
+        log_path()
     }
 
     /// Prints a line, or hands `event` to the screen, and records the line in the log
     /// (without colour codes).
     fn emit(&self, event: Option<Event>, colored: &str, plain: &str) {
         for line in plain.lines() {
-            helpers::log_line(line);
+            log_line(line);
         }
         if plain.is_empty() {
-            helpers::log_line("");
+            log_line("");
         }
-        if !helpers::publishing() {
+        if !publishing() {
             println!("{colored}");
             return;
         }
         if let Some(event) = event {
-            helpers::publish(event);
+            publish(event);
         }
     }
 
@@ -177,7 +153,7 @@ impl Reporter {
 
     /// Records a tool's outcome for the summary table.
     pub fn record(&mut self, tool: &str, status: Status, version: &str, detail: &str) {
-        helpers::log_line(&format!(
+        log_line(&format!(
             "    = {tool}: {}{}{}",
             status.label(),
             prefixed(" ", version),
@@ -189,8 +165,8 @@ impl Reporter {
             version: version.into(),
             detail: detail.into(),
         };
-        if helpers::publishing() {
-            helpers::publish(Event::Record(record.clone()));
+        if publishing() {
+            publish(Event::Record(record.clone()));
         }
         self.results.push(record);
     }

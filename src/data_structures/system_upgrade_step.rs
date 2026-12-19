@@ -1,6 +1,10 @@
 use anyhow::{Result, anyhow};
 
-use crate::data_structures::{CliArgs, Context, Platform, Status, Step};
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::options::CliArgs;
+use crate::output::Status;
+use crate::system::Platform;
 
 /// Opt-in full system upgrade (`--system-upgrade`). On Arch this is the only supported way
 /// to update packages, since upgrading one package alone is a partial upgrade.

@@ -6,8 +6,10 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use crate::data_structures::{CliArgs, PackageManager, Platform, Reporter};
-use crate::helpers;
+use crate::options::CliArgs;
+use crate::output::Reporter;
+use crate::packages::PackageManager;
+use crate::system::{self, Platform};
 
 /// Everything a step needs: the options, the platform, output, and network access.
 pub struct Context {
@@ -151,7 +153,7 @@ impl Context {
                         .is_some_and(|tag| !tag.is_empty())
             })
             .max_by_key(|release| {
-                helpers::release_order(release["tag_name"].as_str().unwrap_or_default())
+                system::release_order(release["tag_name"].as_str().unwrap_or_default())
             })
             .cloned()
             .with_context(|| format!("no release found for {repository}"))

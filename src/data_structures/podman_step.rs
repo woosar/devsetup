@@ -1,7 +1,12 @@
 use anyhow::Result;
 
-use crate::data_structures::{Context, PackageManager, Platform, Status, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::install;
+use crate::output::Status;
+use crate::packages::PackageManager;
+use crate::programs;
+use crate::system::{self, Platform};
 
 const WINGET_ID: &str = "RedHat.Podman";
 
@@ -26,7 +31,7 @@ impl Step for PodmanStep {
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
         if ctx.platform.is_linux() {
-            return helpers::ensure_system_package(
+            return install::ensure_system_package(
                 ctx,
                 "Podman",
                 "podman",
@@ -36,13 +41,13 @@ impl Step for PodmanStep {
         }
 
         let winget = PackageManager::Winget;
-        let foreign = helpers::find_program("podman").is_some() && !winget.is_installed(WINGET_ID);
+        let foreign = programs::find_program("podman").is_some() && !winget.is_installed(WINGET_ID);
         if foreign && !ctx.args.skip_updates {
             let current = podman_version().unwrap_or_else(|| "unknown".into());
             ctx.out.ok(&format!("Podman {current} found"));
             ctx.out
                 .info("Not winget-managed (installed by Podman Desktop or the Podman installer).");
-            let offered = helpers::capture(
+            let offered = programs::capture(
                 "winget",
                 &[
                     "show",
@@ -66,7 +71,7 @@ impl Step for PodmanStep {
                     ctx.out
                         .record("Podman", Status::Skipped, &current, "not winget-managed");
                 }
-                Some(offered) if helpers::version_at_least(&current, &offered) != Some(false) => {
+                Some(offered) if system::version_at_least(&current, &offered) != Some(false) => {
                     ctx.out.ok(&format!(
                         "Podman {current} is at or ahead of winget's {offered}. Leaving it alone."
                     ));
@@ -94,10 +99,10 @@ impl Step for PodmanStep {
             }
             return Ok(());
         }
-        helpers::ensure_system_package(ctx, "Podman", WINGET_ID, "podman", &["--version"])
+        install::ensure_system_package(ctx, "Podman", WINGET_ID, "podman", &["--version"])
     }
 }
 
 fn podman_version() -> Option<String> {
-    helpers::tool_version("podman", &["--version"])
+    programs::tool_version("podman", &["--version"])
 }

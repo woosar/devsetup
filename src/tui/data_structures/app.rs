@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-use crate::data_structures::{Event, Outcome, Record, StepInfo};
+use crate::output::{Event, Record};
+use crate::runner::{Outcome, StepInfo};
 use crate::tui::data_structures::{
     AppEvent, OptionValue, Plan, Purpose, RunOptions, SPECS, ScanState, StepReport, Tone,
     run_options, step_report,
@@ -175,7 +176,7 @@ impl App {
         }
     }
 
-    fn listed(&mut self, result: Result<crate::data_structures::Listing, String>) {
+    fn listed(&mut self, result: Result<crate::runner::Listing, String>) {
         match result {
             Ok(listing) => self.plan.listing = Some(listing),
             Err(err) => self.plan.scan = ScanState::Failed(err),
@@ -424,7 +425,7 @@ impl App {
             KeyCode::Char('f') => run.follow = !run.follow,
             KeyCode::Tab => run.whole_log = !run.whole_log,
             KeyCode::Char('c') => {
-                crate::helpers::cancel();
+                crate::runner::cancel();
                 self.message = Some("cancelling after the current step".into());
             }
             KeyCode::Char('q') => self.message = Some("a run is in progress — c cancels it".into()),

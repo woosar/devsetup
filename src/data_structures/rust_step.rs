@@ -2,8 +2,13 @@ use std::fs;
 
 use anyhow::{Result, bail};
 
-use crate::data_structures::{Context, PackageManager, Platform, Status, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::install;
+use crate::output::Status;
+use crate::packages::PackageManager;
+use crate::programs;
+use crate::system::{self, Platform};
 
 const WINGET_ID: &str = "Rustlang.Rustup";
 
@@ -32,10 +37,10 @@ impl Step for RustStep {
     fn run(&self, ctx: &mut Context) -> Result<()> {
         let toolchain = toolchain(ctx);
         // rustc links through the system C toolchain (cc, ld).
-        helpers::ensure_prerequisites(ctx, "Rust (linker)", &["build-essential"], &["base-devel"])?;
+        install::ensure_prerequisites(ctx, "Rust (linker)", &["build-essential"], &["base-devel"])?;
         ctx.out
             .phase("A) Checking whether the Rust toolchain is installed");
-        let Some(rustup) = helpers::find_program("rustup") else {
+        let Some(rustup) = programs::find_program("rustup") else {
             ctx.out.info("rustup was not found on PATH.");
             ctx.out
                 .phase(&format!("B) Installing rustup + the {toolchain} toolchain"));
@@ -47,16 +52,16 @@ impl Step for RustStep {
                 return Ok(());
             }
             install_rustup(ctx)?;
-            helpers::refresh_path(&ctx.platform);
-            if helpers::find_program("rustup").is_none() {
+            programs::refresh_path(&ctx.platform);
+            if programs::find_program("rustup").is_none() {
                 ctx.out
                     .warn("rustup installed, but not yet visible on PATH. Open a new terminal.");
                 ctx.out
                     .record("Rust", Status::Installed, "", "restart terminal for PATH");
                 return Ok(());
             }
-            helpers::run_logged(&ctx.out, "rustup", &["toolchain", "install", toolchain])?;
-            helpers::capture("rustup", &["default", toolchain]);
+            programs::run_logged(&ctx.out, "rustup", &["toolchain", "install", toolchain])?;
+            programs::capture("rustup", &["default", toolchain]);
             let version = rustc_version().unwrap_or_default();
             ctx.out.ok(&format!("Rust {version} installed."));
             ctx.out.record("Rust", Status::Installed, &version, "");
@@ -64,7 +69,7 @@ impl Step for RustStep {
         };
 
         let rustup_version =
-            helpers::tool_version("rustup", &["--version"]).unwrap_or_else(|| "unknown".into());
+            programs::tool_version("rustup", &["--version"]).unwrap_or_else(|| "unknown".into());
         let rustc = rustc_version();
         ctx.out.ok(&format!(
             "rustup {rustup_version} found at {}",
@@ -96,8 +101,8 @@ impl Step for RustStep {
         // `rustup check` exits 100 when updates exist; that is a status, not a failure.
         ctx.out
             .phase("B) Checking for toolchain updates (rustup check)");
-        let check = helpers::capture("rustup", &["check"])
-            .map(|run| helpers::clean_lines(&run.combined()))
+        let check = programs::capture("rustup", &["check"])
+            .map(|run| system::clean_lines(&run.combined()))
             .unwrap_or_default();
         for line in &check {
             ctx.out.info(line);
@@ -142,9 +147,9 @@ impl Step for RustStep {
         let mut blocked = String::new();
         if needs_toolchain {
             let run =
-                helpers::run_logged(&ctx.out, "rustup", &["toolchain", "install", toolchain])?;
+                programs::run_logged(&ctx.out, "rustup", &["toolchain", "install", toolchain])?;
             if run.success() {
-                helpers::capture("rustup", &["default", toolchain]);
+                programs::capture("rustup", &["default", toolchain]);
             } else {
                 problems.push(format!(
                     "rustup toolchain install {toolchain} exit {}",
@@ -153,7 +158,7 @@ impl Step for RustStep {
             }
         }
         if toolchain_outdated {
-            let run = helpers::run_logged(&ctx.out, "rustup", &["update"])?;
+            let run = programs::run_logged(&ctx.out, "rustup", &["update"])?;
             if !run.success() {
                 problems.push(format!("rustup update exit {}", run.code));
             }
@@ -168,7 +173,7 @@ impl Step for RustStep {
                 // IDE's rust-analyzer or a `cargo run` of devsetup itself keeps running.
                 let busy = rustup
                     .parent()
-                    .map(helpers::busy_programs)
+                    .map(programs::busy_programs)
                     .unwrap_or_default();
                 if !busy.is_empty() {
                     ctx.out.warn(&format!(
@@ -179,18 +184,18 @@ impl Step for RustStep {
                 } else if let Err(err) = PackageManager::Winget.upgrade(WINGET_ID, &ctx.out) {
                     problems.push(format!("{err:#}"));
                 }
-            } else if ctx.platform.is_linux() && helpers::system_owned(&rustup) {
+            } else if ctx.platform.is_linux() && system::system_owned(&rustup) {
                 ctx.out
                     .info("rustup itself is a system package; the system upgrade updates it.");
             } else {
-                let run = helpers::run_logged(&ctx.out, "rustup", &["self", "update"])?;
+                let run = programs::run_logged(&ctx.out, "rustup", &["self", "update"])?;
                 if !run.success() {
                     problems.push(format!("rustup self update exit {}", run.code));
                 }
             }
         }
 
-        helpers::refresh_path(&ctx.platform);
+        programs::refresh_path(&ctx.platform);
         let new = rustc_version().unwrap_or_default();
         if !problems.is_empty() {
             ctx.out.fail(&problems.join("; "));
@@ -219,23 +224,23 @@ fn toolchain(ctx: &Context) -> &'static str {
 
 /// The default toolchain's name, e.g. `stable-x86_64-pc-windows-msvc`.
 fn default_toolchain() -> Option<String> {
-    let run = helpers::capture("rustup", &["default"]).filter(|run| run.success())?;
+    let run = programs::capture("rustup", &["default"]).filter(|run| run.success())?;
     run.stdout.split_whitespace().next().map(str::to_string)
 }
 
 fn rustc_version() -> Option<String> {
-    helpers::tool_version("rustc", &["--version"])
+    programs::tool_version("rustc", &["--version"])
 }
 
 fn install_rustup(ctx: &Context) -> Result<()> {
     if ctx.platform.is_windows() {
         return PackageManager::Winget.install(WINGET_ID, &ctx.out);
     }
-    let dir = helpers::temp_dir("rustup")?;
+    let dir = system::temp_dir("rustup")?;
     let script = dir.join("rustup-init.sh");
     ctx.download("https://sh.rustup.rs", &script)?;
     // PATH comes from the shell-config step (it sources ~/.cargo/env).
-    let run = helpers::run_attached("sh", &[&script.to_string_lossy(), "-y", "--no-modify-path"]);
+    let run = programs::run_attached("sh", &[&script.to_string_lossy(), "-y", "--no-modify-path"]);
     let _ = fs::remove_dir_all(&dir);
     let run = run?;
     if !run.success() {

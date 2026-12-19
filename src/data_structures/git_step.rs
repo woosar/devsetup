@@ -1,7 +1,10 @@
 use anyhow::Result;
 
-use crate::data_structures::{Context, PackageManager, Platform, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::install;
+use crate::packages::PackageManager;
+use crate::system::Platform;
 
 pub struct GitStep;
 
@@ -24,11 +27,11 @@ impl Step for GitStep {
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
         if ctx.package_manager == Some(PackageManager::Winget) {
-            return helpers::ensure_system_package(ctx, "Git", "Git.Git", "git", &["--version"]);
+            return install::ensure_system_package(ctx, "Git", "Git.Git", "git", &["--version"]);
         }
-        helpers::ensure_system_package(ctx, "Git", "git", "git", &["--version"])?;
+        install::ensure_system_package(ctx, "Git", "git", "git", &["--version"])?;
         // The vendor installers (rustup, uv, .NET, nvm) download with curl.
         ctx.out.phase("curl (needed by the vendor installers)");
-        helpers::ensure_system_package(ctx, "curl", "curl", "curl", &["--version"])
+        install::ensure_system_package(ctx, "curl", "curl", "curl", &["--version"])
     }
 }

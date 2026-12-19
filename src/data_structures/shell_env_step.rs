@@ -3,8 +3,12 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use crate::data_structures::{CliArgs, Context, Platform, Status, Step, THEME_SLUGS};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::install;
+use crate::options::{CliArgs, THEME_SLUGS};
+use crate::output::Status;
+use crate::system::Platform;
 
 const OPEN: &str = "# >>> devsetup >>>";
 const CLOSE: &str = "# <<< devsetup <<<";
@@ -223,7 +227,7 @@ fn update_rc(ctx: &mut Context, path: &Path, shell: Shell) -> Result<()> {
     } else {
         "devsetup block"
     };
-    helpers::write_if_changed(ctx, path, &text, reason)?;
+    install::write_if_changed(ctx, path, &text, reason)?;
     let status = if ctx.dry_run() {
         Status::WouldUpdate
     } else {

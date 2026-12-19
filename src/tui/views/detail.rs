@@ -3,7 +3,8 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use crate::data_structures::{Record, StepInfo};
+use crate::output::Record;
+use crate::runner::StepInfo;
 use crate::tui::data_structures::{App, Plan, Tone};
 use crate::tui::views::common::{self, bold, cell, dim, fg};
 
