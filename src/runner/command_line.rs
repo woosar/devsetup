@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 use crate::options::CliArgs;
+use crate::output::OutputTarget;
 use crate::runner::refused::Refused;
 use crate::runner::{CancelToken, Listing, Outcome, execute, listing};
 
@@ -13,7 +14,7 @@ pub fn run(args: Vec<String>) -> Result<i32> {
     let result = if args.list {
         listing(args).map(print_listing)
     } else {
-        execute(args, &CancelToken::new()).map(print_log_path)
+        execute(args, OutputTarget::Console, &CancelToken::new()).map(print_log_path)
     };
     match result {
         Err(err) if err.downcast_ref::<Refused>().is_some() => {

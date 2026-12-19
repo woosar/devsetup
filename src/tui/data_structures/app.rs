@@ -216,8 +216,8 @@ impl App {
         self.summary_cursor = 0;
     }
 
-    /// Checks what each step would do; only ever started by the user. Runs and checks
-    /// share the process's PATH and log, so a check never starts while either is going.
+    /// Checks what each step would do; only ever started by the user. It never
+    /// starts while a run or another check is going: a run changes what the check looks at.
     pub fn rescan(&mut self) {
         if self.running() || self.scanning() {
             self.message = Some("wait until the current check or run finishes".into());

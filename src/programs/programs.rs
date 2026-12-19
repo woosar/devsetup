@@ -2,17 +2,20 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 
-use crate::output::{Event, LineKind, Reporter, log_line, publish, publishing};
+use crate::output::{Output, Reporter};
 use crate::programs::CommandOutput;
 use crate::programs::registry::{RegistryScope, registry_env, registry_value};
-use crate::system::{Platform, clean_lines, first_version};
+use crate::system::{Platform, first_version};
 
 /// Finds and runs programs, with the search path and the environment every one of them gets.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Programs {
+    /// Logs every command, and shows what the programs print.
+    output: Arc<Output>,
     /// The PATH every child process gets and `find` searches. Kept here instead of in the
     /// process environment (`set_var` is unsafe) and refreshed after installs.
     search_path: Option<OsString>,
@@ -22,8 +25,12 @@ pub struct Programs {
 
 impl Programs {
     /// No search path of its own yet: until `refresh_path` ran, the one of the process counts.
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(output: Arc<Output>) -> Self {
+        Self {
+            output,
+            search_path: None,
+            extra_env: Vec::new(),
+        }
     }
 
     /// Sets a variable for every program started from now on.
@@ -55,7 +62,8 @@ impl Programs {
         env: &[(&str, &str)],
     ) -> Option<CommandOutput> {
         let Some(resolved) = self.find(program) else {
-            log_line(&format!("    $ {program} {} -> not found", args.join(" ")));
+            self.output
+                .log_line(&format!("    $ {program} {} -> not found", args.join(" ")));
             return None;
         };
         let mut command = self.command(&resolved);
@@ -65,7 +73,7 @@ impl Programs {
         }
         let output = command.output().ok()?;
         let code = output.status.code().unwrap_or(-1);
-        log_line(&format!(
+        self.output.log_line(&format!(
             "    $ {program} {} -> exit {code}",
             args.join(" ")
         ));
@@ -89,7 +97,7 @@ impl Programs {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Result<CommandOutput> {
-        let stdin = if publishing() {
+        let stdin = if self.output.on_screen() {
             Stdio::null()
         } else {
             Stdio::inherit()
@@ -128,21 +136,25 @@ impl Programs {
         for (key, value) in env {
             command.env(key, value);
         }
-        log_line(&format!("    $ {program} {}", args.join(" ")));
+        self.output
+            .log_line(&format!("    $ {program} {}", args.join(" ")));
         let mut child = command
             .spawn()
             .with_context(|| format!("'{program}' could not be started"))?;
         let stdout = child.stdout.take().context("child stdout missing")?;
         let stderr = child.stderr.take().context("child stderr missing")?;
-        let stdout_pump = std::thread::spawn(move || pump(stdout, io::stdout()));
-        let stderr_pump = std::thread::spawn(move || pump(stderr, io::stderr()));
+        let output = Arc::clone(&self.output);
+        let stdout_pump = std::thread::spawn(move || pump(stdout, io::stdout(), &output));
+        let output = Arc::clone(&self.output);
+        let stderr_pump = std::thread::spawn(move || pump(stderr, io::stderr(), &output));
         let status = child
             .wait()
             .with_context(|| format!("waiting for '{program}' failed"))?;
         let stdout = stdout_pump.join().unwrap_or_default();
         let stderr = stderr_pump.join().unwrap_or_default();
         let code = status.code().unwrap_or(-1);
-        log_line(&format!("    $ {program} -> exit {code}"));
+        self.output
+            .log_line(&format!("    $ {program} -> exit {code}"));
         Ok(CommandOutput {
             code,
             stdout,
@@ -353,7 +365,7 @@ impl Programs {
 /// Copies a child's output to the terminal as it arrives (raw, so prompts without a newline
 /// show up at once), or to the screen line by line while one draws it, and writes it line
 /// by line into the log. Returns everything read.
-fn pump(mut source: impl Read, mut terminal: impl Write) -> String {
+fn pump(mut source: impl Read, mut terminal: impl Write, output: &Output) -> String {
     let mut buffer = [0u8; 8192];
     let mut collected = Vec::new();
     let mut pending: Vec<u8> = Vec::new();
@@ -362,7 +374,7 @@ fn pump(mut source: impl Read, mut terminal: impl Write) -> String {
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
-        if !publishing() {
+        if !output.on_screen() {
             let _ = terminal.write_all(&buffer[..read]);
             let _ = terminal.flush();
         }
@@ -370,26 +382,11 @@ fn pump(mut source: impl Read, mut terminal: impl Write) -> String {
         pending.extend_from_slice(&buffer[..read]);
         while let Some(position) = pending.iter().position(|byte| *byte == b'\n') {
             let line: Vec<u8> = pending.drain(..=position).collect();
-            log_output(&line);
+            output.program_line(&line);
         }
     }
     if !pending.is_empty() {
-        log_output(&pending);
+        output.program_line(&pending);
     }
     String::from_utf8_lossy(&collected).into_owned()
-}
-
-/// Logs one line of child output. For progress bars redrawn with `\r`, only the final state
-/// is kept.
-fn log_output(bytes: &[u8]) {
-    let text = String::from_utf8_lossy(bytes);
-    let text = text.trim_end_matches(['\n', '\r']);
-    let last = text.rsplit('\r').next().unwrap_or_default();
-    for line in clean_lines(last) {
-        log_line(&format!("      | {line}"));
-        publish(Event::Line {
-            kind: LineKind::Output,
-            text: line,
-        });
-    }
 }

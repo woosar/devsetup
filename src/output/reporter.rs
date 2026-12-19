@@ -1,15 +1,16 @@
 use std::fs;
 use std::io::IsTerminal;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use crate::output::{
-    Event, LineKind, Record, Status, log_line, log_path, publish, publishing, start_log,
-};
+use crate::output::{Event, LineKind, Output, Record, Status};
 use crate::system::{user_name, utc_timestamp};
 
-/// run log (see `output::start_log`), so the log is a full transcript of the run. While a
-/// screen has set an event sink (`output::set_sink`), lines go to it instead of the console.
+/// What a run says and the per-tool result table. Every line also goes to the run log, so the
+/// log is a full transcript of the run. The output decides whether lines are printed on the
+/// console or sent to a screen.
 pub struct Reporter {
+    output: Arc<Output>,
     color: bool,
     results: Vec<Record>,
 }
@@ -17,9 +18,10 @@ pub struct Reporter {
 const RULE_WIDTH: usize = 74;
 
 impl Reporter {
-    pub fn new() -> Self {
+    pub fn new(output: Arc<Output>) -> Self {
         let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
         Self {
+            output,
             color,
             results: Vec::new(),
         }
@@ -43,7 +45,7 @@ impl Reporter {
         );
         if let Err(err) = fs::create_dir_all(&dir)
             .map_err(anyhow::Error::from)
-            .and_then(|()| start_log(&path, &header))
+            .and_then(|()| self.output.start_log(&path, &header))
         {
             self.warn(&format!(
                 "cannot write log '{}': {err:#}; continuing without a log",
@@ -53,25 +55,19 @@ impl Reporter {
     }
 
     pub fn log_file(&self) -> Option<PathBuf> {
-        log_path()
+        self.output.log_path()
     }
 
     /// Prints a line, or hands `event` to the screen, and records the line in the log
     /// (without colour codes).
     fn emit(&self, event: Option<Event>, colored: &str, plain: &str) {
         for line in plain.lines() {
-            log_line(line);
+            self.output.log_line(line);
         }
         if plain.is_empty() {
-            log_line("");
+            self.output.log_line("");
         }
-        if !publishing() {
-            println!("{colored}");
-            return;
-        }
-        if let Some(event) = event {
-            publish(event);
-        }
+        self.output.show(event, colored);
     }
 
     fn line(&self, kind: LineKind, text: &str, colored: &str, plain: &str) {
@@ -153,7 +149,7 @@ impl Reporter {
 
     /// Records a tool's outcome for the summary table.
     pub fn record(&mut self, tool: &str, status: Status, version: &str, detail: &str) {
-        log_line(&format!(
+        self.output.log_line(&format!(
             "    = {tool}: {}{}{}",
             status.label(),
             prefixed(" ", version),
@@ -165,9 +161,7 @@ impl Reporter {
             version: version.into(),
             detail: detail.into(),
         };
-        if publishing() {
-            publish(Event::Record(record.clone()));
-        }
+        self.output.publish(Event::Record(record.clone()));
         self.results.push(record);
     }
 

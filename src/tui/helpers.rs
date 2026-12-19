@@ -1,6 +1,7 @@
 use std::io::IsTerminal;
 use std::process::Command;
-use std::sync::mpsc::Sender;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event as TerminalEvent, KeyEvent, KeyEventKind};
 
 use crate::options::CliArgs;
-use crate::output::{self, Event};
+use crate::output::{Event, Output, OutputTarget};
 use crate::programs::Programs;
 use crate::runner::{self, CancelToken, Outcome};
 use crate::system::Platform;
@@ -102,10 +103,10 @@ pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender
             return;
         }
         let scan_args = [options, vec!["--dry-run".into(), "--no-log".into()]].concat();
-        let events = tx.clone();
-        let result = with_sink(
-            move |event| drop(events.send(AppEvent::Scan { generation, event })),
-            || cli_args(scan_args).and_then(|args| runner::execute(args, &CancelToken::new())),
+        let result = forward_events(
+            &tx,
+            |event| AppEvent::Scan { generation, event },
+            |target| runner::execute(cli_args(scan_args)?, target, &CancelToken::new()),
         );
         let _ = tx.send(AppEvent::Scanned { generation, result });
     });
@@ -115,24 +116,30 @@ pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender
 /// `cancel` stops it before its next step.
 pub fn start_run(options: Vec<String>, cancel: CancelToken, tx: Sender<AppEvent>) {
     thread::spawn(move || {
-        let events = tx.clone();
-        let result = with_sink(
-            move |event| drop(events.send(AppEvent::Run(event))),
-            || cli_args(options).and_then(|args| runner::execute(args, &cancel)),
-        );
+        let result = forward_events(&tx, AppEvent::Run, |target| {
+            runner::execute(cli_args(options)?, target, &cancel)
+        });
         let _ = tx.send(AppEvent::RunDone(result));
     });
 }
 
-/// Runs `work` with its output going to `sink` instead of the console.
-fn with_sink(
-    sink: impl Fn(Event) + Send + 'static,
-    work: impl FnOnce() -> Result<Outcome>,
+/// Runs `work` with a channel for its output and passes every event on to the screen. Returns
+/// after the last event was passed on, so the result never overtakes the output before it.
+fn forward_events(
+    tx: &Sender<AppEvent>,
+    wrap: impl Fn(Event) -> AppEvent + Send,
+    work: impl FnOnce(OutputTarget) -> Result<Outcome>,
 ) -> Result<Outcome, String> {
-    output::set_sink(Some(Box::new(sink)));
-    let result = work().map_err(|err| format!("{err:#}"));
-    output::set_sink(None);
-    result
+    let (events, received) = mpsc::channel();
+    thread::scope(|scope| {
+        // Ends once the run is over, because its output owns the only sender.
+        scope.spawn(move || {
+            for event in received {
+                let _ = tx.send(wrap(event));
+            }
+        });
+        work(OutputTarget::Channel(events)).map_err(|err| format!("{err:#}"))
+    })
 }
 
 // suspended work
@@ -221,7 +228,7 @@ fn quoted(word: &str) -> String {
 }
 
 fn windows_terminal() -> Option<String> {
-    let mut programs = Programs::new();
+    let mut programs = Programs::new(Arc::new(Output::new(OutputTarget::Console)));
     if let Ok(platform) = Platform::detect() {
         programs.refresh_path(&platform);
     }

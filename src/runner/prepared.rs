@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::data_structures::Step;
 use crate::options::CliArgs;
-use crate::output::Reporter;
+use crate::output::{Output, OutputTarget, Reporter};
 use crate::programs::Programs;
 use crate::runner::refused::Refused;
 use crate::runner::steps::all_steps;
@@ -28,9 +30,12 @@ pub fn select<'a>(args: &CliArgs, steps: &'a [Box<dyn Step>]) -> Vec<&'a dyn Ste
         .collect()
 }
 
-pub fn prepare(args: CliArgs) -> Result<Prepared> {
+/// Checks that devsetup can run here and puts together what a run needs. Its output goes to
+/// `target`.
+pub fn prepare(args: CliArgs, target: OutputTarget) -> Result<Prepared> {
     let platform = Platform::detect().map_err(|err| Refused(format!("{err:#}")))?;
-    let mut programs = Programs::new();
+    let output = Arc::new(Output::new(target));
+    let mut programs = Programs::new(Arc::clone(&output));
     if platform.is_linux() && programs.is_root() && std::env::var_os("SUDO_USER").is_some() {
         bail!(Refused(format!(
             "do not run devsetup with sudo.\nIt installs most tools into your home directory and calls sudo itself where root is needed.\nRun it again as your normal user: devsetup {}",
@@ -73,7 +78,7 @@ pub fn prepare(args: CliArgs) -> Result<Prepared> {
         }
     }
     Ok(Prepared {
-        ctx: Context::new(args, platform, Reporter::new(), programs),
+        ctx: Context::new(args, platform, Reporter::new(output), programs),
         steps,
     })
 }

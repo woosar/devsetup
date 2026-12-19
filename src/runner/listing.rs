@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 use crate::options::CliArgs;
+use crate::output::OutputTarget;
 use crate::runner::prepared::{prepare, select};
 
 /// One step as `--list` shows it.
@@ -23,7 +24,7 @@ pub struct Listing {
 
 /// Every step this platform supports, marked with whether `args` select it.
 pub fn listing(args: CliArgs) -> Result<Listing> {
-    let prepared = prepare(args)?;
+    let prepared = prepare(args, OutputTarget::Console)?;
     let selected: Vec<&str> = select(&prepared.ctx.args, &prepared.steps)
         .iter()
         .map(|step| step.id())
