@@ -50,6 +50,28 @@ impl Listing {
     pub fn steps(&self) -> &[StepInfo] {
         &self.steps
     }
+
+    /// Six steps for tests: the first one doesn't run, and Rust and .NET offer prereleases.
+    #[cfg(test)]
+    pub fn sample() -> Self {
+        let step = |id, label: &str| StepInfo {
+            id,
+            label: label.into(),
+            runs: id != Step::SystemUpgrade,
+            offers_prerelease: matches!(id, Step::Rust | Step::DotNet),
+        };
+        Self {
+            platform: "Test OS, x86_64".into(),
+            steps: vec![
+                step(Step::SystemUpgrade, "Full system upgrade"),
+                step(Step::Git, "Git"),
+                step(Step::Rust, "Rust (rustup, stable toolchain)"),
+                step(Step::DotNet, ".NET SDK latest (stable) + Aspire tooling"),
+                step(Step::Node, "Node latest via nvm (+ corepack, pnpm)"),
+                step(Step::Wsl, "WSL"),
+            ],
+        }
+    }
 }
 
 /// Every step this platform supports, marked with whether `args` select it.

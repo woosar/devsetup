@@ -1,0 +1,40 @@
+ devsetup  Test OS, x86_64  ·  apply  ·  ⠋ checking (dry run)                                                 [Check] ›  Choose  ›  Install  ›  Restart  ›  Done
+ → Checking what is installed with a dry run; nothing changes yet.
+
+ ╔ Steps · 5 of 6 selected ────────────────────────────────────────────────────────────────────────╮ ╭ Details · system ────────────────────────────────────────╮
+ │    id               installed    latest       action                                            │ │Full system upgrade                                       │
+>│[-] system                                     off with these options                            │ │system   → for the full transcript                        │
+ │[x] git              2.51.0       2.51.0       up to date                                        │ │                                                          │
+ │[x] rust                                       checking…                                         │ │no check result for this step yet                         │
+ │[x] dotnet                                     checking…                                         │ │                                                          │
+ │[x] node                                       checking…                                         │ │                                                          │
+ │[x] wsl                                        checking…                                         │ │                                                          │
+ │                                                                                                 │ │                                                          │
+ │                                                                                                 │ │                                                          │
+ │                                                                                                 │ │                                                          │
+ │                                                                                                 │ ╰──────────────────────────────────────────────────────────╯
+ │                                                                                                 │
+ │                                                                                                 │ ╭ Options ─────────────────────────────────────────────────╮
+ │                                                                                                 │ │[ ] dry run                                               │
+ │                                                                                                 │ │[ ] skip updates                                          │
+ │                                                                                                 │ │[ ] force reinstall                                       │
+ │                                                                                                 │ │[ ] tools only (no config)                                │
+ │                                                                                                 │ │[ ] system upgrade · linux                                │
+ │                                                                                                 │ │[x] Aspire CLI                                            │
+ │                                                                                                 │ │[x] corepack + pnpm                                       │
+ │                                                                                                 │ │[x] zsh login shell · linux                               │
+ │                                                                                                 │ │[x] kube scaffold contexts                                │
+ │                                                                                                 │ │    node version                ‹ latest ›                │
+ │                                                                                                 │ │    dotnet channel              ‹ latest ›                │
+ │                                                                                                 │ │    min protoc                  ‹ 33.0 ›                  │
+ │                                                                                                 │ │    terminal theme              ‹ osaka-jade ›            │
+ │                                                                                                 │ │    log dir                     (default)                 │
+ │                                                                                                 │ │                                                          │
+ │                                                                                                 │ │                                                          │
+ ╰ 1 current ──────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────╯
+
+ ╭ Same run from the command line ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │$ devsetup                                                                                                                                                    │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ [↑↓] move  [space] toggle  [a] all/none  [p] stable/prerelease  [→] details  [tab] options  [d] dry run  [r] check  [t] plain terminal  [q] q[enter] run 5 steps

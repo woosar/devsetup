@@ -1,0 +1,40 @@
+ devsetup  Test OS, x86_64  ·  dry run  ·  finished in 00:00  ·  exit code 1                                   Check  ›  Choose  ›  Install  ›  Restart  › [Done]
+ → Finished with 1 failure(s). r reruns the failed steps.
+
+ 3 changed   1 failed   2 up to date   0 skipped   filter: changed
+
+ ╔ Results ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │tool                  status        version       notes                                                                                                       │
+>│Rust                  WouldUpdate   1.99.1                                                                                                                    │
+ │DotNet                WouldUpdate   10.0.101                                                                                                                  │
+ │Node                  WouldInstall  26.15.1                                                                                                                   │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ╭ Rust · result ──────────────────────────────────────────────────────────────────────────────────────╮ ╭ Before you go ───────────────────────────────────────╮
+ │WouldUpdate 1.99.1                                                                                   │ │log: logs/devsetup.log                                │
+ │step: Rust (rustup, stable toolchain)                                                                │ │                                                      │
+ │-> 1.99.1                                                                                            │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ ╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────╯
+
+ [r] rerun failed  [↑↓] select  [f] filter  [b] back to plan                                                                                    [q] quit (exit 1)

@@ -166,7 +166,7 @@ impl App {
         }
     }
 
-    fn apply(&mut self, event: AppEvent) {
+    pub fn apply(&mut self, event: AppEvent) {
         match event {
             AppEvent::Listed { generation, result } if generation == self.scan_generation => {
                 self.listed(result)
@@ -251,6 +251,10 @@ impl App {
             self.plan.prerelease_args(),
         ]
         .concat();
+        // Tests draw the screen only; nothing may check or change this machine.
+        if cfg!(test) {
+            return;
+        }
         helpers::spawn_scan(
             self.scan_generation,
             args,
@@ -549,7 +553,9 @@ impl App {
             return;
         };
         let cancel = CancelToken::new();
-        helpers::start_run(args, cancel.clone(), self.env.clone(), self.tx.clone());
+        if !cfg!(test) {
+            helpers::start_run(args, cancel.clone(), self.env.clone(), self.tx.clone());
+        }
         self.run = Some(RunState {
             expected,
             reports: Vec::new(),

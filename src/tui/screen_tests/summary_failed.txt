@@ -1,0 +1,40 @@
+ devsetup  Test OS, x86_64  ·  dry run  ·  finished in 00:00  ·  exit code 1                                   Check  ›  Choose  ›  Install  ›  Restart  › [Done]
+ → Finished with 1 failure(s). r reruns the failed steps.
+
+ 3 changed   1 failed   2 up to date   0 skipped   filter: failed
+
+ ╔ Results ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │tool                  status        version       notes                                                                                                       │
+>│pnpm                  Failed        12.1.0        prepare exit 1                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ╔ pnpm · failed ──────────────────────────────────────────────────────────────────────────────────────╮ ╭ Before you go ───────────────────────────────────────╮
+ │Failed 12.1.0                                                                                        │ │log: logs/devsetup.log                                │
+ │step: Node latest via nvm (+ corepack, pnpm)                                                         │ │                                                      │
+ │prepare exit 1                                                                                       │ │                                                      │
+ │  [FAIL] nodejs.org could not be reached                                                             │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ ╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────╯
+
+ [r] rerun failed  [↑↓] select  [f] filter  [b] back to plan                                                                                    [q] quit (exit 1)

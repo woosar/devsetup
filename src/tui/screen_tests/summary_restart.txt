@@ -1,0 +1,40 @@
+ devsetup  Test OS, x86_64  ·  apply  ·  finished in 00:00  ·  exit code 0                                     Check  ›  Choose  ›  Install  › [Restart] ›  Done
+ → Windows needs a restart to finish installing WSL. devsetup opens again after you sign in.
+
+ 1 changed   0 failed   0 up to date   0 skipped   filter: all
+
+ ╔ Results ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │tool                  status        version       notes                                                                                                       │
+>│WSL                   Installed                   reboot required                                                                                             │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                           ╔ Restart needed ──────────────────────────────────────────────────────╮                                           │
+ │                                           │ WSL is installed but only starts working after Windows restarts.     │                                           │
+ │                                           │                                                                      │                                           │
+ │                                           │ Restart now and devsetup opens again after you sign in and checks    │                                           │
+ │                                           │ that everything is in place. No distro is installed or started.      │                                           │
+ │                                           │                                                                      │                                           │
+ │                                           │ [enter] restart in 15 s    [l] later, I'll restart myself            │                                           │
+ │                                           ╰──────────────────────────────────────────────────────────────────────╯                                           │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ │                                                                                                                                                              │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ╭ WSL · result ───────────────────────────────────────────────────────────────────────────────────────╮ ╭ Before you go ───────────────────────────────────────╮
+ │Installed                                                                                            │ │! WSL: reboot required                                │
+ │step: WSL                                                                                            │ │                                                      │
+ │reboot required                                                                                      │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ │                                                                                                     │ │                                                      │
+ ╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────╯
+
+ [l] later                                                                                                                                    [enter] restart now

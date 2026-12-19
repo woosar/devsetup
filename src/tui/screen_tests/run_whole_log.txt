@@ -1,0 +1,40 @@
+ devsetup  Test OS, x86_64  ·  dry run                                                                         Check  ›  Choose  › [Install] ›  Restart  ›  Done
+ → Installing. Each step reports here as it runs; c cancels after the current step.
+
+ ╭ Progress ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │████████████████████████████████                     1/5 steps · Rust (rustup, stable toolchain) · 00:00                                                      │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ╭ Steps ───────────────────────────────────────╮ ╔ Log · all steps · scrolled — f follows ─────────────────────────────────────────────────────────────────────╮
+ │✓ git               up to date                │ │── Git                                                                                                       │
+>│⠋ rust              would run: rustup update  │ │  > A) Checking whether Git is installed                                                                     │
+ │· dotnet            queued                    │ │  [ OK ] Git is up to date (2.51.0).                                                                         │
+ │· node              queued                    │ │── Rust (rustup, stable toolchain)                                                                           │
+ │· wsl               queued                    │ │  [ >> ] would run: rustup update                                                                            │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ │                                              │ │                                                                                                             │
+ ╰ 1 done · 1 running · 3 queued ───────────────╯ ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ [↑↓] scroll  [f] follow  [tab] this step / all                                                                                        [c] cancel after this step
