@@ -15,3 +15,7 @@ tempfile = "3.27.0"
 # Only the deflate method: protoc and Nerd Font release archives use nothing else.
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 ureq = "3.4.2"
+
+[lints.clippy]
+# A function that gets this long mixes levels of abstraction (rule 7).
+too_many_lines = "warn"
