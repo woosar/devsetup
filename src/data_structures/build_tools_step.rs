@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use serde_json::Value;
 
 use crate::context::Context;
@@ -29,10 +29,10 @@ impl Step for BuildToolsStep {
     }
 
     fn label(&self, ctx: &Context) -> String {
-        match ctx.package_manager {
-            Some(PackageManager::Apt) => "Build essentials (build-essential)".into(),
-            Some(PackageManager::Pacman) => "Build essentials (base-devel)".into(),
-            _ => "Build essentials (MSVC Build Tools, C++ workload)".into(),
+        match ctx.packages.manager() {
+            PackageManager::Apt => "Build essentials (build-essential)".into(),
+            PackageManager::Pacman => "Build essentials (base-devel)".into(),
+            PackageManager::Winget => "Build essentials (MSVC Build Tools, C++ workload)".into(),
         }
     }
 
@@ -52,9 +52,7 @@ impl Step for BuildToolsStep {
 /// Installs the meta package. Its contents (gcc, make, binutils) are ordinary system
 /// packages, so the system upgrade keeps them current.
 fn run_linux(ctx: &mut Context) -> Result<()> {
-    let manager = ctx
-        .package_manager
-        .ok_or_else(|| anyhow!("no package manager on this platform"))?;
+    let manager = ctx.packages.manager();
     let package = match manager {
         PackageManager::Apt => "build-essential",
         PackageManager::Pacman => "base-devel",
@@ -62,7 +60,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
     };
     ctx.out
         .phase(&format!("A) Checking whether {package} is installed"));
-    if manager.is_installed(&ctx.programs, package) {
+    if ctx.packages.is_installed(&ctx.programs, package) {
         let gcc = gcc_version(&ctx.programs);
         ctx.out.ok(&format!("{package} installed (gcc {gcc})."));
         ctx.out.info(&format!(
@@ -82,7 +80,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
         return Ok(());
     }
     ctx.ensure_package_lists()?;
-    manager.install(&ctx.programs, package, &ctx.out)?;
+    ctx.packages.install(&ctx.programs, package, &ctx.out)?;
     ctx.programs.refresh_path(&ctx.platform);
     let gcc = gcc_version(&ctx.programs);
     ctx.out.ok(&format!("{package} installed (gcc {gcc})."));
@@ -97,7 +95,6 @@ fn gcc_version(programs: &Programs) -> String {
 }
 
 fn run_windows(ctx: &mut Context) -> Result<()> {
-    let winget = PackageManager::Winget;
     ctx.out
         .phase("A) Checking for the MSVC C++ build tools (vswhere)");
     if let Some(instance) = vswhere(&ctx.programs, &["-requires", VC_COMPONENT])
@@ -111,7 +108,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             instance.path()
         ));
         if !(instance.product() == BUILD_TOOLS_PRODUCT
-            && winget.is_installed(&ctx.programs, WINGET_ID))
+            && ctx.packages.is_installed(&ctx.programs, WINGET_ID))
         {
             ctx.out
                 .info("Not winget-managed; the Visual Studio Installer keeps it updated.");
@@ -179,7 +176,8 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
     }
     ctx.out
         .info("This downloads a few GB and asks for administrator rights once.");
-    winget.install_with_override(&ctx.programs, WINGET_ID, &installer_args, &ctx.out)?;
+    ctx.packages
+        .install_with_override(&ctx.programs, WINGET_ID, &installer_args, &ctx.out)?;
     finish_install(ctx, 0)
 }
 
@@ -211,20 +209,23 @@ fn finish_install(ctx: &mut Context, code: i32) -> Result<()> {
 }
 
 fn update_build_tools(ctx: &mut Context, current: &str) -> Result<()> {
-    let winget = PackageManager::Winget;
     if ctx.args.skip_updates {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out.record("Build", Status::Skipped, current, "");
         return Ok(());
     }
     ctx.out.phase("B) Checking for a newer Build Tools release");
-    if !winget.upgrade_available(&ctx.programs, WINGET_ID, &ctx.out) {
+    if !ctx
+        .packages
+        .upgrade_available(&ctx.programs, WINGET_ID, &ctx.out)
+    {
         ctx.out
             .ok(&format!("Build Tools are up to date ({current})."));
         ctx.out.record("Build", Status::UpToDate, current, "");
         return Ok(());
     }
-    let latest = winget
+    let latest = ctx
+        .packages
         .available_version(&ctx.programs, WINGET_ID)
         .unwrap_or_else(|| "newer version".into());
     ctx.out
@@ -241,7 +242,7 @@ fn update_build_tools(ctx: &mut Context, current: &str) -> Result<()> {
         );
         return Ok(());
     }
-    winget.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?;
+    ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?;
     let new = vswhere(&ctx.programs, &["-requires", VC_COMPONENT])
         .into_iter()
         .next()

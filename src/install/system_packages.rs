@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 
 use crate::context::Context;
 use crate::output::Status;
@@ -14,9 +14,7 @@ impl Context {
         program: &str,
         version_args: &[&str],
     ) -> Result<()> {
-        let manager = self
-            .package_manager
-            .ok_or_else(|| anyhow!("no package manager on this platform"))?;
+        let manager = self.packages.manager();
         self.out
             .phase(&format!("A) Checking whether {tool} is installed"));
         let found = self.programs.find(program);
@@ -32,7 +30,7 @@ impl Context {
                 return Ok(());
             }
             self.ensure_package_lists()?;
-            manager.install(&self.programs, package, &self.out)?;
+            self.packages.install(&self.programs, package, &self.out)?;
             self.programs.refresh_path(&self.platform);
             let version = self
                 .programs
@@ -65,7 +63,7 @@ impl Context {
 
         self.out
             .phase(&format!("B) Checking for a newer {tool} release"));
-        if !manager.is_installed(&self.programs, package) {
+        if !self.packages.is_installed(&self.programs, package) {
             self.out.warn(&format!(
                 "This {tool} was not installed by {} — leaving it alone to avoid a second copy.",
                 manager.name()
@@ -81,12 +79,16 @@ impl Context {
         if manager != PackageManager::Winget && !self.dry_run() {
             self.ensure_package_lists()?;
         }
-        if !manager.upgrade_available(&self.programs, package, &self.out) {
+        if !self
+            .packages
+            .upgrade_available(&self.programs, package, &self.out)
+        {
             self.out.ok(&format!("{tool} is up to date ({current})."));
             self.out.record(tool, Status::UpToDate, &current, "");
             return Ok(());
         }
-        let latest = manager
+        let latest = self
+            .packages
             .available_version(&self.programs, package)
             .unwrap_or_else(|| "newer version".into());
         self.out
@@ -140,7 +142,7 @@ impl Context {
             );
             return Ok(());
         }
-        manager.upgrade(&self.programs, package, &self.out)?;
+        self.packages.upgrade(&self.programs, package, &self.out)?;
         self.programs.refresh_path(&self.platform);
         let new = self
             .programs
@@ -160,9 +162,7 @@ impl Context {
         apt: &[&str],
         pacman: &[&str],
     ) -> Result<()> {
-        let Some(manager) = self.package_manager else {
-            return Ok(());
-        };
+        let manager = self.packages.manager();
         let wanted = match manager {
             PackageManager::Apt => apt,
             PackageManager::Pacman => pacman,
@@ -171,7 +171,7 @@ impl Context {
         let missing: Vec<&str> = wanted
             .iter()
             .copied()
-            .filter(|package| !manager.is_installed(&self.programs, package))
+            .filter(|package| !self.packages.is_installed(&self.programs, package))
             .collect();
         if missing.is_empty() {
             return Ok(());
@@ -190,19 +190,17 @@ impl Context {
         }
         self.ensure_package_lists()?;
         for package in missing {
-            manager.install(&self.programs, package, &self.out)?;
+            self.packages.install(&self.programs, package, &self.out)?;
         }
         Ok(())
     }
 
     /// `apt-get update`, at most once per run.
     pub fn ensure_package_lists(&mut self) -> Result<()> {
-        if self.apt_refreshed || self.package_manager != Some(PackageManager::Apt) {
+        if self.apt_refreshed || self.packages.manager() != PackageManager::Apt {
             return Ok(());
         }
-        if let Some(manager) = self.package_manager {
-            manager.refresh(&self.programs, &self.out)?;
-        }
+        self.packages.refresh(&self.programs, &self.out)?;
         self.apt_refreshed = true;
         Ok(())
     }

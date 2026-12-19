@@ -7,7 +7,6 @@ use serde_json::{Map, Value, json};
 use crate::context::Context;
 use crate::options::palette::Palette;
 use crate::output::Status;
-use crate::packages::PackageManager;
 use crate::programs::Programs;
 use crate::system;
 
@@ -36,8 +35,7 @@ const WT_NAMES: [&str; 8] = [
 /// Windows 10 ships without Windows Terminal, and the classic console cannot show the theme's
 /// font; Windows 11 has it inbox, where winget reports it installed.
 pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
-    let winget = PackageManager::Winget;
-    if winget.is_installed(&ctx.programs, WT_WINGET_ID) {
+    if ctx.packages.is_installed(&ctx.programs, WT_WINGET_ID) {
         ctx.out.ok("Windows Terminal is installed.");
         ctx.out.record(
             WT_APP_TOOL,
@@ -53,7 +51,8 @@ pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
         ctx.out.record(WT_APP_TOOL, Status::WouldInstall, "", "");
         return Ok(());
     }
-    winget.install(&ctx.programs, WT_WINGET_ID, &ctx.out)?;
+    ctx.packages
+        .install(&ctx.programs, WT_WINGET_ID, &ctx.out)?;
     ctx.out.ok("Windows Terminal installed.");
     ctx.out.record(WT_APP_TOOL, Status::Installed, "", "");
     Ok(())
@@ -66,7 +65,7 @@ pub fn install_windows_terminal(ctx: &mut Context) -> Result<()> {
 pub fn windows_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     let base = local_app_data(ctx);
     let mut files = wt_settings_files(&base);
-    if files.is_empty() && PackageManager::Winget.is_installed(&ctx.programs, WT_WINGET_ID) {
+    if files.is_empty() && ctx.packages.is_installed(&ctx.programs, WT_WINGET_ID) {
         files.push(
             base.join("Packages")
                 .join(WT_PACKAGES[0])

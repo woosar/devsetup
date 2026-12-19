@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 
 use crate::context::Context;
 use crate::data_structures::Step;
@@ -16,10 +16,7 @@ impl Step for SystemUpgradeStep {
     }
 
     fn label(&self, ctx: &Context) -> String {
-        match ctx.package_manager {
-            Some(manager) => format!("Full system upgrade ({})", manager.name()),
-            None => "Full system upgrade".into(),
-        }
+        format!("Full system upgrade ({})", ctx.packages.manager().name())
     }
 
     fn supports(&self, platform: &Platform) -> bool {
@@ -31,9 +28,7 @@ impl Step for SystemUpgradeStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        let manager = ctx
-            .package_manager
-            .ok_or_else(|| anyhow!("no package manager on this platform"))?;
+        let manager = ctx.packages.manager();
         if ctx.dry_run() {
             ctx.out
                 .act(&format!("would run a full {} upgrade", manager.name()));
@@ -41,7 +36,7 @@ impl Step for SystemUpgradeStep {
                 .record("system", Status::WouldUpdate, "", manager.name());
             return Ok(());
         }
-        manager.system_upgrade(&ctx.programs, &ctx.out)?;
+        ctx.packages.system_upgrade(&ctx.programs, &ctx.out)?;
         ctx.apt_refreshed = true;
         ctx.out.ok("system packages are up to date");
         ctx.out

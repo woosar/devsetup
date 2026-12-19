@@ -3,7 +3,6 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
-use crate::packages::PackageManager;
 use crate::programs::Programs;
 use crate::system::{self, Platform};
 
@@ -32,7 +31,6 @@ impl Step for WslStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        let winget = PackageManager::Winget;
         ctx.out.phase("A) Checking whether WSL is installed");
         // wsl.exe ships with Windows even without the feature; `wsl --version` succeeding is the real test.
         match wsl_version(&ctx.programs) {
@@ -50,7 +48,7 @@ impl Step for WslStep {
                     ctx.out
                         .warn("Installing WSL requires elevation; Windows will prompt.");
                 }
-                winget.install(&ctx.programs, WINGET_ID, &ctx.out)?;
+                ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out)?;
                 match wsl_version(&ctx.programs) {
                     Some(version) => {
                         ctx.out.ok(&format!("WSL {version} installed."));
@@ -77,9 +75,13 @@ impl Step for WslStep {
             Some(version) => {
                 ctx.out.ok(&format!("WSL {version} present."));
                 ctx.out.phase("B) Checking for a newer WSL release");
-                if winget.is_installed(&ctx.programs, WINGET_ID) {
-                    if winget.upgrade_available(&ctx.programs, WINGET_ID, &ctx.out) {
-                        let latest = winget
+                if ctx.packages.is_installed(&ctx.programs, WINGET_ID) {
+                    if ctx
+                        .packages
+                        .upgrade_available(&ctx.programs, WINGET_ID, &ctx.out)
+                    {
+                        let latest = ctx
+                            .packages
                             .available_version(&ctx.programs, WINGET_ID)
                             .unwrap_or_else(|| "newer version".into());
                         ctx.out
@@ -95,7 +97,7 @@ impl Step for WslStep {
                                 &format!("-> {latest}"),
                             );
                         } else {
-                            winget.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?;
+                            ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?;
                             let new = wsl_version(&ctx.programs).unwrap_or(latest);
                             ctx.out.ok(&format!("WSL updated: {version} -> {new}"));
                             ctx.out

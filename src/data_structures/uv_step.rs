@@ -67,8 +67,8 @@ impl Step for UvStep {
         }
 
         ctx.out.phase("B) Checking for a newer uv release");
-        if ctx.package_manager == Some(PackageManager::Winget)
-            && PackageManager::Winget.is_installed(&ctx.programs, WINGET_ID)
+        if ctx.packages.manager() == PackageManager::Winget
+            && ctx.packages.is_installed(&ctx.programs, WINGET_ID)
         {
             ctx.out.info("Install method: winget.");
             return ctx.ensure_system_package("uv", WINGET_ID, "uv", &["--version"]);

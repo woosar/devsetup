@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::options::CliArgs;
 use crate::output::Reporter;
-use crate::packages::PackageManager;
+use crate::packages::{PackageManager, Packages};
 use crate::programs::Programs;
 use crate::system::{self, Platform};
 
@@ -18,8 +18,7 @@ pub struct Context {
     pub platform: Platform,
     pub out: Reporter,
     pub programs: Programs,
-    /// `None` on Windows.
-    pub package_manager: Option<PackageManager>,
+    pub packages: Packages,
     http: ureq::Agent,
     /// Set once `apt-get update` ran, so it happens at most once per run.
     pub apt_refreshed: bool,
@@ -31,13 +30,13 @@ impl Context {
             .timeout_global(Some(Duration::from_secs(600)))
             .user_agent(concat!("devsetup/", env!("CARGO_PKG_VERSION")))
             .build();
-        let package_manager = PackageManager::for_platform(&platform);
+        let packages = Packages::new(PackageManager::for_platform(&platform));
         Self {
             args,
             platform,
             out,
             programs,
-            package_manager,
+            packages,
             http: config.into(),
             apt_refreshed: false,
         }

@@ -171,8 +171,8 @@ impl Step for RustStep {
             }
         }
         if rustup_outdated {
-            if ctx.package_manager == Some(PackageManager::Winget)
-                && PackageManager::Winget.is_installed(&ctx.programs, WINGET_ID)
+            if ctx.packages.manager() == PackageManager::Winget
+                && ctx.packages.is_installed(&ctx.programs, WINGET_ID)
             {
                 ctx.out
                     .info("rustup itself is winget-managed; upgrading through winget.");
@@ -188,9 +188,7 @@ impl Step for RustStep {
                     ));
                     ctx.out.info("Close the IDE / cargo processes (and run devsetup from its built exe, not `cargo run`), then re-run.");
                     blocked = format!("rustup update blocked: in use by {busy}");
-                } else if let Err(err) =
-                    PackageManager::Winget.upgrade(&ctx.programs, WINGET_ID, &ctx.out)
-                {
+                } else if let Err(err) = ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out) {
                     problems.push(format!("{err:#}"));
                 }
             } else if ctx.platform.is_linux() && system::system_owned(&rustup) {
@@ -245,9 +243,9 @@ fn rustc_version(programs: &Programs) -> Option<String> {
     programs.tool_version("rustc", &["--version"])
 }
 
-fn install_rustup(ctx: &Context) -> Result<()> {
+fn install_rustup(ctx: &mut Context) -> Result<()> {
     if ctx.platform.is_windows() {
-        return PackageManager::Winget.install(&ctx.programs, WINGET_ID, &ctx.out);
+        return ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out);
     }
     let dir = system::temp_dir("rustup")?;
     let script = dir.join("rustup-init.sh");

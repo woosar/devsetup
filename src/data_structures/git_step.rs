@@ -25,7 +25,7 @@ impl Step for GitStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        if ctx.package_manager == Some(PackageManager::Winget) {
+        if ctx.packages.manager() == PackageManager::Winget {
             return ctx.ensure_system_package("Git", "Git.Git", "git", &["--version"]);
         }
         ctx.ensure_system_package("Git", "git", "git", &["--version"])?;

@@ -6,7 +6,6 @@ use anyhow::{Result, bail};
 use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
-use crate::packages::PackageManager;
 use crate::programs::Programs;
 use crate::system::{self, Platform};
 
@@ -203,7 +202,6 @@ fn finish(ctx: &mut Context, before: Option<&str>) {
 }
 
 fn run_windows(ctx: &mut Context) -> Result<()> {
-    let winget = PackageManager::Winget;
     ctx.out.phase("A) Checking whether protoc is installed");
     let Some(location) = ctx.programs.find("protoc") else {
         ctx.out.info("protoc was not found on PATH.");
@@ -214,7 +212,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             ctx.out.record("Protobuf", Status::WouldInstall, "", "");
             return Ok(());
         }
-        winget.install(&ctx.programs, WINGET_ID, &ctx.out)?;
+        ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out)?;
         finish(ctx, None);
         return Ok(());
     };
@@ -223,7 +221,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
     ctx.out
         .ok(&format!("protoc {current} found at {}", location.display()));
     let meets = check_minimum(ctx, &current, false);
-    let managed = winget.is_installed(&ctx.programs, WINGET_ID);
+    let managed = ctx.packages.is_installed(&ctx.programs, WINGET_ID);
     if !managed {
         // A winget install would not replace a hand-placed protoc; PATH order picks the winner.
         ctx.out.warn(&format!(
@@ -241,7 +239,10 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
     }
 
     ctx.out.phase("B) Checking for a newer protobuf release");
-    let upgrade = managed && winget.upgrade_available(&ctx.programs, WINGET_ID, &ctx.out);
+    let upgrade = managed
+        && ctx
+            .packages
+            .upgrade_available(&ctx.programs, WINGET_ID, &ctx.out);
     if meets == Some(false) {
         ctx.out.info(&format!(
             "Action required: protoc must reach {}.",
@@ -252,7 +253,8 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
         ctx.out.record("Protobuf", Status::UpToDate, &current, "");
         return Ok(());
     } else {
-        let latest = winget
+        let latest = ctx
+            .packages
             .available_version(&ctx.programs, WINGET_ID)
             .unwrap_or_else(|| "newer version".into());
         ctx.out
@@ -273,9 +275,9 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
         return Ok(());
     }
     if managed {
-        winget.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?
+        ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?
     } else {
-        winget.install(&ctx.programs, WINGET_ID, &ctx.out)?
+        ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out)?
     }
     finish(ctx, Some(&current));
     Ok(())

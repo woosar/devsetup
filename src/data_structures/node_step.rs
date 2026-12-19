@@ -6,7 +6,6 @@ use anyhow::{Result, bail};
 use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
-use crate::packages::PackageManager;
 use crate::programs::{CommandOutput, Programs};
 use crate::system::{self, Platform};
 
@@ -137,7 +136,6 @@ fn nvm_windows_active(programs: &Programs) -> String {
 
 fn run_windows(ctx: &mut Context) -> Result<()> {
     let elevated = ctx.programs.is_elevated();
-    let winget = PackageManager::Winget;
 
     if ctx.programs.find("nvm").is_none() {
         ctx.out
@@ -160,7 +158,8 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             );
             return Ok(());
         }
-        winget.install(&ctx.programs, NVM_WINDOWS_ID, &ctx.out)?;
+        ctx.packages
+            .install(&ctx.programs, NVM_WINDOWS_ID, &ctx.out)?;
         ctx.programs.refresh_path(&ctx.platform);
         if ctx.programs.find("nvm").is_none() {
             ctx.out.warn(
@@ -176,7 +175,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             .unwrap_or_default();
         ctx.out.ok(&format!("nvm {version} installed."));
         ctx.out.record("nvm", Status::Installed, &version, "");
-    } else if !winget.is_installed(&ctx.programs, NVM_WINDOWS_ID) {
+    } else if !ctx.packages.is_installed(&ctx.programs, NVM_WINDOWS_ID) {
         let version = ctx
             .programs
             .tool_version("nvm", &["version"])

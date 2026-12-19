@@ -8,7 +8,6 @@ use serde_json::Value;
 use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
-use crate::packages::PackageManager;
 use crate::programs::Programs;
 use crate::system::{self, Platform};
 
@@ -208,7 +207,7 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
             );
             return Ok(());
         }
-        PackageManager::Winget.install(&ctx.programs, &id, &ctx.out)?;
+        ctx.packages.install(&ctx.programs, &id, &ctx.out)?;
         ctx.programs.refresh_path(&ctx.platform);
         let version = newest(&channel_sdks(&ctx.programs, channel))
             .map(|(version, _)| version)
@@ -228,7 +227,7 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
     }
     ctx.out
         .phase(&format!("B) Checking for a newer .NET SDK {channel}"));
-    if !PackageManager::Winget.is_installed(&ctx.programs, &id) {
+    if !ctx.packages.is_installed(&ctx.programs, &id) {
         ctx.out.warn(&format!(
             "SDK {channel} is present but not winget-managed (Visual Studio installs its own copy)."
         ));
@@ -238,13 +237,14 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
             .record("DotNet", Status::Skipped, &current, "not winget-managed");
         return Ok(());
     }
-    if !PackageManager::Winget.upgrade_available(&ctx.programs, &id, &ctx.out) {
+    if !ctx.packages.upgrade_available(&ctx.programs, &id, &ctx.out) {
         ctx.out
             .ok(&format!("SDK {channel} is up to date ({current})."));
         ctx.out.record("DotNet", Status::UpToDate, &current, "");
         return Ok(());
     }
-    let latest = PackageManager::Winget
+    let latest = ctx
+        .packages
         .available_version(&ctx.programs, &id)
         .unwrap_or_else(|| "newer version".into());
     ctx.out.info(&format!("Update available -> {latest}"));
@@ -259,7 +259,7 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
         );
         return Ok(());
     }
-    PackageManager::Winget.upgrade(&ctx.programs, &id, &ctx.out)?;
+    ctx.packages.upgrade(&ctx.programs, &id, &ctx.out)?;
     ctx.programs.refresh_path(&ctx.platform);
     let new = newest(&channel_sdks(&ctx.programs, channel))
         .map(|(version, _)| version)
@@ -350,10 +350,7 @@ fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
     ctx.out
         .info(&format!("Update available: {current} -> {latest}"));
     if !location.starts_with(&user_dir) {
-        let hint = ctx
-            .package_manager
-            .map(PackageManager::upgrade_hint)
-            .unwrap_or_default();
+        let hint = ctx.packages.manager().upgrade_hint();
         ctx.out.warn(&format!(
             "This SDK belongs to the system package manager; update it with: {hint}"
         ));

@@ -3,7 +3,6 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::data_structures::Step;
 use crate::output::Status;
-use crate::packages::PackageManager;
 use crate::programs::Programs;
 use crate::system::{self, Platform};
 
@@ -33,9 +32,8 @@ impl Step for PodmanStep {
             return ctx.ensure_system_package("Podman", "podman", "podman", &["--version"]);
         }
 
-        let winget = PackageManager::Winget;
-        let foreign =
-            ctx.programs.find("podman").is_some() && !winget.is_installed(&ctx.programs, WINGET_ID);
+        let foreign = ctx.programs.find("podman").is_some()
+            && !ctx.packages.is_installed(&ctx.programs, WINGET_ID);
         if foreign && !ctx.args.skip_updates {
             let current = podman_version(&ctx.programs).unwrap_or_else(|| "unknown".into());
             ctx.out.ok(&format!("Podman {current} found"));
