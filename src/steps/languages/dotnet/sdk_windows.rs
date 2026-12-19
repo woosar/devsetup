@@ -51,7 +51,7 @@ pub fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
     }
 
     let current = newest(&in_channel).map_or_else(String::new, |(version, _)| version.to_string());
-    if ctx.args.skip_updates {
+    if ctx.args.skips_updates() {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out.record("DotNet", Status::Skipped, &current, "");
         return Ok(());

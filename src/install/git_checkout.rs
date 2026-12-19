@@ -44,7 +44,7 @@ impl Context {
         let head = git_head(&self.programs, dir);
         self.out
             .ok(&format!("{tool} found at {} ({head})", dir.display()));
-        if self.args.skip_updates {
+        if self.args.skips_updates() {
             self.out.record(tool, Status::Skipped, &head, "");
             return Ok(());
         }

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use crate::context::Context;
+use crate::options::OptionalPart;
 use crate::output::Status;
 use crate::system;
 
@@ -98,7 +99,7 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
         return Ok(());
     };
     let zsh = zsh.to_string_lossy().into_owned();
-    if ctx.args.no_chsh {
+    if !ctx.args.includes(OptionalPart::LoginShell) {
         ctx.out.skip(&format!(
             "login shell is {current}; not changing it (--no-chsh)"
         ));

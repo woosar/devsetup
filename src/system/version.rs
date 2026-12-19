@@ -60,6 +60,14 @@ impl Version {
         }
     }
 
+    /// `text` as a version if it is `x.y.z` with numeric parts only, no prerelease suffix.
+    #[must_use]
+    pub fn full(text: &str) -> Option<Self> {
+        let version: Self = text.parse().ok()?;
+        let is_full = text.split('.').count() == 3 && !version.is_prerelease();
+        is_full.then_some(version)
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.text
@@ -279,6 +287,20 @@ mod tests {
             assert_eq!(found(output).as_deref(), Some(expected), "{output}");
         }
         assert_eq!(found("build 2025, commit a1.b2"), None);
+    }
+
+    #[test]
+    fn only_complete_releases_are_full_versions() {
+        assert!(Version::full("22.14.0").is_some());
+        for text in [
+            "22",
+            "22.14",
+            "27.0.0-alpha",
+            "27.0.0-alpha.0.1.0",
+            "latest",
+        ] {
+            assert!(Version::full(text).is_none(), "{text}");
+        }
     }
 
     #[test]

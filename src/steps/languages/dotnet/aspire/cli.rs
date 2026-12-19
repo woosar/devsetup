@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 use crate::context::Context;
+use crate::options::Track;
 use crate::output::Status;
 use crate::programs::Programs;
 use crate::steps::languages::dotnet::aspire::nuget::latest_nuget;
@@ -26,16 +27,16 @@ impl CliUpdate {
     }
 }
 
-pub fn aspire_cli(ctx: &mut Context, prerelease: bool) -> Result<()> {
+pub fn aspire_cli(ctx: &mut Context, track: Track) -> Result<()> {
     let Some(installed) = aspire_version(&ctx.programs) else {
-        return install(ctx, &tool_args("install", prerelease));
+        return install(ctx, &tool_args("install", track));
     };
-    if ctx.args.skip_updates {
+    if ctx.args.skips_updates() {
         ctx.out
             .skip("Aspire CLI update suppressed by --skip-updates.");
         return Ok(());
     }
-    let latest = latest_nuget(ctx, "aspire.cli", prerelease);
+    let latest = latest_nuget(ctx, "aspire.cli", track);
     let detail = match CliUpdate::new(&installed, latest) {
         CliUpdate::UpToDate => {
             ctx.out
@@ -55,7 +56,7 @@ pub fn aspire_cli(ctx: &mut Context, prerelease: bool) -> Result<()> {
             String::new()
         }
     };
-    let args = tool_args("update", prerelease);
+    let args = tool_args("update", track);
     if ctx.dry_run() {
         ctx.out
             .act(&format!("would run: dotnet {}", args.join(" ")));
@@ -68,9 +69,9 @@ pub fn aspire_cli(ctx: &mut Context, prerelease: bool) -> Result<()> {
 
 /// `dotnet tool` only considers prereleases when asked to.
 #[must_use]
-fn tool_args(verb: &'static str, prerelease: bool) -> Vec<&'static str> {
+fn tool_args(verb: &'static str, track: Track) -> Vec<&'static str> {
     let mut args = vec!["tool", verb, "--global", "Aspire.Cli"];
-    if prerelease {
+    if track == Track::Prerelease {
         args.push("--prerelease");
     }
     args

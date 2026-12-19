@@ -22,7 +22,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 
     let foreign = ctx.programs.find("podman").is_some()
         && !ctx.packages.is_installed(&ctx.programs, WINGET_ID);
-    if foreign && !ctx.args.skip_updates {
+    if foreign && !ctx.args.skips_updates() {
         let installed = podman_version(&ctx.programs);
         let current = installed
             .as_ref()

@@ -40,7 +40,7 @@ pub fn standalone_pnpm(ctx: &mut Context, location: &Path, latest: Option<&str>)
         .map_or_else(String::new, Version::to_string);
 
     match (&current, latest) {
-        (Some(_), _) if ctx.args.skip_updates => {
+        (Some(_), _) if ctx.args.skips_updates() => {
             ctx.out.record("pnpm", Status::Skipped, &current_text, "");
             return Ok(());
         }

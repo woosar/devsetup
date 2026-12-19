@@ -50,7 +50,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         .map_or_else(|| "unknown".into(), Version::to_string);
     ctx.out
         .ok(&format!("uv {current} found at {}", location.display()));
-    if ctx.args.skip_updates {
+    if ctx.args.skips_updates() {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out.record("uv", Status::Skipped, &current, "");
         return Ok(());

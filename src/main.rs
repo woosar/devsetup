@@ -18,12 +18,7 @@ fn main() {
     let result = if tui::wanted(&args) {
         tui::run(args, env)
     } else {
-        runner::run(
-            args.into_iter()
-                .filter(|arg| arg != tui::PLAIN_FLAG)
-                .collect(),
-            &env,
-        )
+        runner::run(args, &env)
     };
     match result {
         Ok(code) => std::process::exit(code),

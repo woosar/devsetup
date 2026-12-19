@@ -205,6 +205,7 @@ impl RunOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::options::CliArgs;
 
     #[test]
     fn defaults_pass_nothing() {
@@ -220,6 +221,28 @@ mod tests {
             options.args(Purpose::Run),
             ["--no-aspire", "--node-version", "lts"]
         );
+    }
+
+    #[test]
+    fn the_command_line_knows_every_option() {
+        for spec in SPECS {
+            let changed = match spec.kind {
+                OptionKind::Flag { default_on, .. } => OptionValue::Flag(!default_on),
+                OptionKind::Choice { choices, .. } => OptionValue::Value(choices[1].into()),
+                OptionKind::Value { flag, .. } => {
+                    let value = match flag {
+                        "--node-version" => "lts",
+                        "--dotnet-channel" => "10",
+                        "--min-protoc" => "34.0",
+                        _ => "logs",
+                    };
+                    OptionValue::Value(value.into())
+                }
+            };
+            let args = spec.args(&changed, &spec.default_value(None));
+            assert!(!args.is_empty(), "{}", spec.label);
+            assert!(CliArgs::parse(args).is_ok(), "{}", spec.label);
+        }
     }
 
     #[test]

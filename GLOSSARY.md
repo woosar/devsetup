@@ -27,3 +27,7 @@ _Avoid_: result, entry
 **Event**:
 Something a run reports while it works: a step that starts, a line of output or a record.
 _Avoid_: message, notification
+
+**Track**:
+Which releases a step follows: the stable ones, or prereleases too. Each step that offers prereleases has its own.
+_Avoid_: channel (that is a .NET major version), release type

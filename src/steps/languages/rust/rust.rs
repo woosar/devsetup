@@ -1,6 +1,7 @@
 use anyhow::{Result, bail};
 
 use crate::context::Context;
+use crate::options::Track;
 use crate::output::Status;
 use crate::programs::Programs;
 use crate::step::Step;
@@ -35,7 +36,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     let rustc = rustc_version(&ctx.programs);
     let active = active_toolchain(ctx, rustc.as_ref(), toolchain);
     let before = rustc.as_ref().map_or("", Version::as_str);
-    if ctx.args.skip_updates {
+    if ctx.args.skips_updates() {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out.record("Rust", Status::Skipped, before, "");
         return Ok(());
@@ -160,10 +161,9 @@ fn report(ctx: &mut Context, before: &str, outcomes: &[UpdateOutcome]) {
 
 /// `beta` is Rust's release-candidate train; it becomes the next stable six weeks later.
 fn toolchain(ctx: &Context) -> &'static str {
-    if ctx.args.prerelease(Step::Rust) {
-        "beta"
-    } else {
-        "stable"
+    match ctx.args.track(Step::Rust) {
+        Track::Prerelease => "beta",
+        Track::Stable => "stable",
     }
 }
 

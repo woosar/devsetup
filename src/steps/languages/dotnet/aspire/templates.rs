@@ -1,16 +1,17 @@
 use anyhow::Result;
 
 use crate::context::Context;
+use crate::options::Track;
 use crate::programs::Programs;
 use crate::steps::languages::dotnet::aspire::nuget::latest_nuget;
 use crate::system::Version;
 
 const PACKAGE: &str = "Aspire.ProjectTemplates";
 
-pub fn aspire_templates(ctx: &mut Context, prerelease: bool) -> Result<()> {
+pub fn aspire_templates(ctx: &mut Context, track: Track) -> Result<()> {
     // `dotnet new install` uninstalls and reinstalls even a current pack, so compare first.
     let installed = installed_template_version(&ctx.programs, PACKAGE);
-    let latest = latest_nuget(ctx, &PACKAGE.to_lowercase(), prerelease);
+    let latest = latest_nuget(ctx, &PACKAGE.to_lowercase(), track);
     if let (Some(installed), Some(latest)) = (&installed, &latest)
         && latest <= installed
     {

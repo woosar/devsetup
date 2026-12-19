@@ -6,7 +6,7 @@ use crate::programs::Programs;
 use crate::steps::languages::node::corepack::corepack;
 use crate::steps::languages::node::runner::Runner;
 use crate::steps::languages::node::shared::report_node;
-use crate::steps::languages::node::target::{NodeTarget, full_version};
+use crate::steps::languages::node::target::NodeTarget;
 use crate::system::{self, Version};
 
 const NVM_WINDOWS_ID: &str = "CoreyButler.NVMforWindows";
@@ -23,14 +23,14 @@ fn nvm_windows_installed(programs: &Programs) -> Vec<Version> {
     nvm_windows(programs, &["list"])
         .iter()
         .filter_map(|line| Version::find_in(line.trim_start_matches(['*', ' '])))
-        .filter_map(|version| full_version(version.as_str()))
+        .filter_map(|version| Version::full(version.as_str()))
         .collect()
 }
 
 fn nvm_windows_active(programs: &Programs) -> Option<Version> {
     nvm_windows(programs, &["current"])
         .iter()
-        .find_map(|line| full_version(line.trim().trim_start_matches('v')))
+        .find_map(|line| Version::full(line.trim().trim_start_matches('v')))
 }
 
 /// Whether devsetup runs with admin rights, which `nvm use` needs to swap its symlink under
@@ -116,7 +116,7 @@ fn install_nvm(ctx: &mut Context) -> Result<Progress> {
     ctx.out.info("nvm was not found on PATH.");
     ctx.out.phase("B) Installing nvm-windows via winget");
     if ctx.dry_run() {
-        let requested = ctx.args.node_version.clone();
+        let requested = ctx.args.node().to_string();
         ctx.out
             .act(&format!("would run: winget install --id {NVM_WINDOWS_ID}"));
         ctx.out.record("nvm", Status::WouldInstall, "", "");
@@ -149,7 +149,7 @@ fn nvm_version(programs: &Programs) -> String {
 
 fn ensure_node(ctx: &mut Context, elevation: Elevation) -> Result<Progress> {
     ctx.out
-        .phase(&format!("Node ({}) via nvm", ctx.args.node_version));
+        .phase(&format!("Node ({}) via nvm", ctx.args.node()));
     let target = resolve_target(ctx);
     let installed = nvm_windows_installed(&ctx.programs);
     let active = nvm_windows_active(&ctx.programs);
@@ -167,7 +167,7 @@ fn ensure_node(ctx: &mut Context, elevation: Elevation) -> Result<Progress> {
     let state = TargetState::new(&installed, active.as_ref(), &target);
     if state == TargetState::Active {
         report_node(ctx, active.as_ref(), &target);
-    } else if state == TargetState::Installed && ctx.args.skip_updates {
+    } else if state == TargetState::Installed && ctx.args.skips_updates() {
         ctx.out.skip(&format!(
             "Node {target} installed but not active; switch suppressed by --skip-updates."
         ));
@@ -201,7 +201,7 @@ fn resolve_target(ctx: &Context) -> NodeTarget {
         NodeTarget::Release(version) => ctx
             .out
             .info(&format!("Newest matching Node release: {version}")),
-        NodeTarget::Requested(_) => ctx
+        NodeTarget::Unresolved(_) => ctx
             .out
             .warn("Could not reach nodejs.org; letting nvm resolve the version itself."),
     }
@@ -228,7 +228,7 @@ fn switch_node(
     ctx.programs.capture("nvm", &["on"]);
     let wanted = match target {
         NodeTarget::Release(_) => target,
-        NodeTarget::Requested(_) => nvm_windows_installed(&ctx.programs)
+        NodeTarget::Unresolved(_) => nvm_windows_installed(&ctx.programs)
             .into_iter()
             .max()
             .map_or(target, NodeTarget::Release),

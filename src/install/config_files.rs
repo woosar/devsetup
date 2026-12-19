@@ -33,7 +33,7 @@ impl Context {
 
     /// With `--no-config`, announces that a config part is skipped and returns true.
     pub fn skip_config(&mut self, tool: &str, what: &str) -> bool {
-        if !self.args.no_config {
+        if self.args.manages_config_files() {
             return false;
         }
         self.out

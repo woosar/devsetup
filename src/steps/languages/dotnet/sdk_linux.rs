@@ -60,7 +60,7 @@ pub fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
     };
     ctx.out
         .ok(&format!("SDK {current} found at {}", location.display()));
-    if ctx.args.skip_updates {
+    if ctx.args.skips_updates() {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out
             .record("DotNet", Status::Skipped, current.as_str(), "");

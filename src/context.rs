@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use crate::options::CliArgs;
+use crate::options::{CliArgs, Track};
 use crate::output::Reporter;
 use crate::packages::{PackageManager, Packages};
 use crate::programs::Programs;
@@ -52,7 +52,7 @@ impl Context {
     }
 
     pub fn dry_run(&self) -> bool {
-        self.args.dry_run
+        self.args.is_dry_run()
     }
 
     pub fn http_text(&self, url: &str) -> Result<String> {
@@ -134,18 +134,18 @@ impl Context {
 
     /// The tag of a GitHub repository's latest release, e.g. `v0.11.0`.
     pub fn github_latest_tag(&self, repository: &str) -> Result<String> {
-        let release = self.github_release(repository, false)?;
+        let release = self.github_release(repository, Track::Stable)?;
         match release["tag_name"].as_str() {
             Some(tag) if !tag.is_empty() => Ok(tag.to_string()),
             _ => bail!("no latest release found for {repository}"),
         }
     }
 
-    /// A GitHub repository's newest release object. With `prerelease`, release candidates
+    /// A GitHub repository's newest release object. On the prerelease track, release candidates
     /// count too; the highest version wins rather than the newest date, because projects
     /// keep publishing patches for older lines.
-    pub fn github_release(&self, repository: &str, prerelease: bool) -> Result<Value> {
-        if !prerelease {
+    pub fn github_release(&self, repository: &str, track: Track) -> Result<Value> {
+        if track == Track::Stable {
             return self.http_json(&format!(
                 "https://api.github.com/repos/{repository}/releases/latest"
             ));

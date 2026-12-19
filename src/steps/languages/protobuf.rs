@@ -12,7 +12,7 @@ use crate::system::{self, Version};
 const WINGET_ID: &str = "Google.Protobuf";
 
 pub fn label(ctx: &Context) -> String {
-    format!("Protobuf (protoc, minimum {})", ctx.args.min_protoc)
+    format!("Protobuf (protoc, minimum {})", ctx.args.min_protoc())
 }
 
 /// protoc, with a hard minimum version (`--min-protoc`): gRPC toolchains break silently
@@ -31,7 +31,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         persist_windows_path(ctx)
     } else {
         run_linux(ctx)?;
-        if ctx.args.no_config && !ctx.dry_run() {
+        if !ctx.args.manages_config_files() && !ctx.dry_run() {
             ctx.out.warn("--no-config leaves the shell files alone; make sure ~/.local/bin is on PATH (first) for protoc.");
         }
         Ok(())
@@ -111,15 +111,14 @@ enum Moment {
 
 /// Reports whether `version` meets the minimum; `None` when it cannot be parsed.
 fn check_minimum(ctx: &Context, version: Option<&Version>, moment: Moment) -> Option<bool> {
-    let minimum = &ctx.args.min_protoc;
-    let (Some(version), Ok(wanted)) = (version, minimum.parse::<Version>()) else {
+    let minimum = ctx.args.min_protoc();
+    let Some(version) = version else {
         ctx.out.warn(&format!(
-            "Could not parse protoc version '{}'; cannot verify the {minimum} minimum.",
-            version.map_or("unknown", Version::as_str)
+            "Could not parse protoc version 'unknown'; cannot verify the {minimum} minimum."
         ));
         return None;
     };
-    if version.meets_minimum(&wanted) {
+    if version.meets_minimum(minimum) {
         if version.is_prerelease() {
             ctx.out.warn(&format!(
                 "protoc {version} meets {minimum} but is a prerelease build."
@@ -171,7 +170,7 @@ fn finish(ctx: &mut Context, before: Option<&str>) {
             "Protobuf",
             Status::Failed,
             new.as_str(),
-            &format!("below min {}", ctx.args.min_protoc),
+            &format!("below min {}", ctx.args.min_protoc()),
         );
         return;
     }
@@ -231,7 +230,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             ctx.out.warn("Installing the winget package will NOT remove it. Whichever appears first on PATH wins.");
         }
     }
-    if ctx.args.skip_updates && meets != Some(false) {
+    if ctx.args.skips_updates() && meets != Some(false) {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out.record("Protobuf", Status::Skipped, &current, "");
         return Ok(());
@@ -245,7 +244,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
     if meets == Some(false) {
         ctx.out.info(&format!(
             "Action required: protoc must reach {}.",
-            ctx.args.min_protoc
+            ctx.args.min_protoc()
         ));
     } else if !upgrade {
         ctx.out.ok(&format!("protoc is up to date ({current})."));
@@ -269,7 +268,7 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             "Protobuf",
             Status::WouldUpdate,
             &current,
-            &format!("min {}", ctx.args.min_protoc),
+            &format!("min {}", ctx.args.min_protoc()),
         );
         return Ok(());
     }
@@ -298,7 +297,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
         .and_then(|version| check_minimum(ctx, Some(version), Moment::BeforeInstall));
 
     if let (Some(location), Some(version)) = (&found, &current) {
-        if ctx.args.skip_updates && meets != Some(false) {
+        if ctx.args.skips_updates() && meets != Some(false) {
             ctx.out.skip("Update check suppressed by --skip-updates.");
             ctx.out
                 .record("Protobuf", Status::Skipped, version.as_str(), "");
@@ -320,10 +319,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
     }
 
     ctx.out.phase("B) Checking for the newest protobuf release");
-    let release = ctx.github_release(
-        "protocolbuffers/protobuf",
-        ctx.args.prerelease(Step::Protobuf),
-    )?;
+    let release = ctx.github_release("protocolbuffers/protobuf", ctx.args.track(Step::Protobuf))?;
     let tag = release["tag_name"].as_str().unwrap_or_default();
     let latest = tag.trim_start_matches('v').to_string();
     ctx.out.info(&format!("Newest release: {latest}"));

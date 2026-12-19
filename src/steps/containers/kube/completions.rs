@@ -33,7 +33,7 @@ pub fn completions(ctx: &mut Context) -> Result<()> {
 
     let mut written = Vec::new();
     for (path, url) in &fetched {
-        if path.is_file() && !ctx.args.force {
+        if path.is_file() && !ctx.args.forces_downloads() {
             continue;
         }
         if !ctx.dry_run() {
@@ -47,7 +47,8 @@ pub fn completions(ctx: &mut Context) -> Result<()> {
         );
     }
     for (path, program) in &generated {
-        if (path.is_file() && !ctx.args.force) || ctx.programs.find(program).is_none() {
+        if (path.is_file() && !ctx.args.forces_downloads()) || ctx.programs.find(program).is_none()
+        {
             continue;
         }
         if !ctx.dry_run() {

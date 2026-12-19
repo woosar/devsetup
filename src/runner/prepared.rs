@@ -44,9 +44,9 @@ impl Prepared {
             .filter(|step| step.supports(&platform))
             .collect();
         if let Some(step) = args
-            .only
+            .selection()
+            .named()
             .iter()
-            .chain(&args.skip)
             .find(|step| !steps.contains(step))
         {
             bail!(
@@ -60,7 +60,7 @@ impl Prepared {
             .filter(|step| step.offers_prerelease(&platform))
             .collect();
         if let Some(step) = args
-            .prerelease
+            .prerelease()
             .named()
             .iter()
             .find(|step| !offering.contains(step))
@@ -104,11 +104,14 @@ impl Prepared {
 
 /// The steps `args` select, in run order.
 fn select(args: &CliArgs, steps: &[Step]) -> Vec<Step> {
+    let selection = args.selection();
     steps
         .iter()
         .copied()
         .filter(|step| step.wanted(args))
-        .filter(|step| args.selects(*step) || (step.always_runs() && !args.skip.contains(step)))
+        .filter(|step| {
+            selection.selects(*step) || (step.always_runs() && !selection.rules_out(*step))
+        })
         .collect()
 }
 

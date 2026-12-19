@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 use crate::context::Context;
+use crate::options::OptionalPart;
 use crate::output::Status;
 use crate::programs::{CommandOutput, Programs};
 use crate::steps::languages::node::pnpm::{is_standalone_pnpm, standalone_pnpm};
@@ -29,7 +30,7 @@ impl PnpmChange {
 }
 
 pub fn corepack(ctx: &mut Context, runner: &Runner, elevation_hint: &str) -> Result<()> {
-    if ctx.args.no_corepack {
+    if !ctx.args.includes(OptionalPart::Corepack) {
         ctx.out.skip("corepack and pnpm skipped by --no-corepack.");
         return Ok(());
     }
@@ -126,7 +127,7 @@ fn activate_pnpm(ctx: &mut Context, runner: &Runner) {
     let before = pnpm_version(&ctx.programs, runner);
     if let Some(version) = &before {
         ctx.out.info(&format!("pnpm {version} currently active."));
-        if ctx.args.skip_updates {
+        if ctx.args.skips_updates() {
             ctx.out.skip("pnpm update suppressed by --skip-updates.");
             ctx.out
                 .record("pnpm", Status::Skipped, version.as_str(), "");

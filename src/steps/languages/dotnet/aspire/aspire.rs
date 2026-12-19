@@ -1,10 +1,11 @@
 use anyhow::Result;
 
 use crate::context::Context;
+use crate::options::Track;
 use crate::steps::languages::dotnet::aspire::cli::aspire_cli;
 use crate::steps::languages::dotnet::aspire::templates::aspire_templates;
 
-pub fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
+pub fn aspire(ctx: &mut Context, track: Track) -> Result<()> {
     ctx.programs.refresh_path(&ctx.platform);
     if ctx.programs.find("dotnet").is_none() {
         ctx.out
@@ -13,8 +14,8 @@ pub fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
     }
     ctx.out.phase("Aspire tooling (CLI + project templates)");
     warn_about_workload(ctx);
-    aspire_cli(ctx, prerelease)?;
-    aspire_templates(ctx, prerelease)
+    aspire_cli(ctx, track)?;
+    aspire_templates(ctx, track)
 }
 
 /// Aspire dropped the workload model in 9.0; a leftover workload causes confusing restore errors.

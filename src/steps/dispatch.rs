@@ -83,8 +83,8 @@ impl Step {
     #[must_use]
     pub fn wanted(self, args: &CliArgs) -> bool {
         match self {
-            Self::SystemUpgrade => args.system_upgrade,
-            Self::Theme | Self::ShellEnv => !args.no_config,
+            Self::SystemUpgrade => args.upgrades_system(),
+            Self::Theme | Self::ShellEnv => args.manages_config_files(),
             Self::Git
             | Self::BuildTools
             | Self::Zsh

@@ -96,7 +96,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
     let latest = latest_gallery_version(ctx, MODULE);
 
     let action = match (&installed, &latest) {
-        (Some(version), _) if ctx.args.skip_updates => {
+        (Some(version), _) if ctx.args.skips_updates() => {
             ctx.out.ok(&format!("{tool} {version} installed"));
             ctx.out.record(&tool, Status::Skipped, version, "");
             return Ok(());

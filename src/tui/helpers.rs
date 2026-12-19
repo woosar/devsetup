@@ -20,9 +20,6 @@ use crate::tui::views;
 
 const TICK: Duration = Duration::from_millis(100);
 
-/// Forces the command-line output even in a terminal without other options.
-pub const PLAIN_FLAG: &str = "--plain";
-
 const RUN_ONCE_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce";
 const RUN_ONCE_VALUE: &str = "devsetup";
 const RESTART_DELAY_SECONDS: &str = "15";

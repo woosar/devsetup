@@ -41,7 +41,7 @@ fn plan(
                 .record(tool, Status::UpToDate, &current_text, "system package");
             return None;
         }
-        if ctx.args.skip_updates {
+        if ctx.args.skips_updates() {
             ctx.out.record(tool, Status::Skipped, &current_text, "");
             return None;
         }
@@ -49,7 +49,7 @@ fn plan(
             && current
                 .as_ref()
                 .is_some_and(|version| version.is_tagged(latest))
-            && !ctx.args.force
+            && !ctx.args.forces_downloads()
         {
             ctx.out.ok(&format!("{tool} is up to date ({latest})."));
             ctx.out.record(tool, Status::UpToDate, &current_text, "");

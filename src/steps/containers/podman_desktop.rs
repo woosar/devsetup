@@ -62,7 +62,7 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         .installed_version(&ctx.programs, WINGET_ID)
         .unwrap_or_else(|| "unknown".into());
     ctx.out.ok(&format!("Podman Desktop {current} installed."));
-    if ctx.args.skip_updates {
+    if ctx.args.skips_updates() {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out
             .record("PodmanDesktop", Status::Skipped, &current, "");

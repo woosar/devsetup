@@ -46,7 +46,7 @@ pub fn settle_node(
             report_node(ctx, active, target);
             return NodeWork::Settled;
         }
-        ActiveNode::Other if ctx.args.skip_updates => {
+        ActiveNode::Other if ctx.args.skips_updates() => {
             ctx.out.skip("Node switch suppressed by --skip-updates.");
             ctx.out
                 .record("Node", Status::Skipped, shown, &format!("target {target}"));

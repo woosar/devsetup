@@ -195,7 +195,7 @@ fn finish_install(ctx: &mut Context, code: i32) -> Result<()> {
 }
 
 fn update_build_tools(ctx: &mut Context, current: &str) -> Result<()> {
-    if ctx.args.skip_updates {
+    if ctx.args.skips_updates() {
         ctx.out.skip("Update check suppressed by --skip-updates.");
         ctx.out.record("Build", Status::Skipped, current, "");
         return Ok(());

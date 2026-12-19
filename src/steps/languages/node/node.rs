@@ -13,10 +13,7 @@ pub fn label(ctx: &Context) -> String {
     } else {
         "nvm"
     };
-    format!(
-        "Node {} via {manager} (+ corepack, pnpm)",
-        ctx.args.node_version
-    )
+    format!("Node {} via {manager} (+ corepack, pnpm)", ctx.args.node())
 }
 
 /// Node through a version manager, then corepack with the newest pnpm on top.

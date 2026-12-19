@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 use crate::context::Context;
+use crate::options::Track;
 use crate::output::Status;
 use crate::programs::Programs;
 use crate::step::Step;
@@ -26,10 +27,10 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         }
         Some(version) => {
             ctx.out.ok(&format!("WSL {version} present."));
-            if ctx.args.skip_updates {
+            if ctx.args.skips_updates() {
                 ctx.out.skip("Update check suppressed by --skip-updates.");
                 ctx.out.record("WSL", Status::Skipped, version.as_str(), "");
-            } else if ctx.args.prerelease(Step::Wsl) {
+            } else if ctx.args.track(Step::Wsl) == Track::Prerelease {
                 ctx.out.phase("B) Checking for a newer WSL pre-release");
                 update_prerelease(ctx, &version)?;
             } else {
@@ -150,7 +151,7 @@ fn report_update(ctx: &mut Context, before: &Version, detail: &str) {
 /// release list tells whether there is a newer one.
 fn update_prerelease(ctx: &mut Context, version: &Version) -> Result<()> {
     let latest = ctx
-        .github_release("microsoft/WSL", true)
+        .github_release("microsoft/WSL", Track::Prerelease)
         .ok()
         .and_then(|release| release["tag_name"].as_str().map(str::to_string));
     match &latest {

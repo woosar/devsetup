@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 
 use crate::context::Context;
-use crate::options::CliArgs;
+use crate::options::{CliArgs, LogTarget};
 use crate::output::{OutputTarget, Status};
 use crate::runner::prepared::Prepared;
 use crate::runner::refused::Refused;
@@ -33,17 +33,17 @@ pub fn execute(
 fn run_steps(ctx: &mut Context, selected: &[Step], cancel: &CancelToken) -> i32 {
     let mode = if ctx.dry_run() {
         "dry run"
-    } else if ctx.args.skip_updates {
+    } else if ctx.args.skips_updates() {
         "install-only run"
     } else {
         "normal run"
     };
-    if !ctx.args.no_log {
-        let dir = ctx
-            .args
-            .log_dir
-            .clone()
-            .unwrap_or_else(|| ctx.platform.home().join("dev_install_logs"));
+    let log_dir = match ctx.args.log() {
+        LogTarget::Off => None,
+        LogTarget::DefaultDir => Some(ctx.platform.home().join("dev_install_logs")),
+        LogTarget::Dir(dir) => Some(dir.clone()),
+    };
+    if let Some(dir) = log_dir {
         let platform = ctx.platform.describe();
         ctx.out.start_log(dir, mode, &platform);
     }
@@ -54,7 +54,7 @@ fn run_steps(ctx: &mut Context, selected: &[Step], cancel: &CancelToken) -> i32 
         ctx.out
             .info("MODE: dry run - nothing will be installed or changed.");
     }
-    if ctx.args.skip_updates {
+    if ctx.args.skips_updates() {
         ctx.out
             .info("MODE: install-only - existing tools will not be updated.");
     }

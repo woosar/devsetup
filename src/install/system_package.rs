@@ -79,7 +79,7 @@ impl<'a> SystemPackage<'a> {
             .map_or_else(|| "unknown".into(), |version| version.to_string());
         ctx.out
             .ok(&format!("{tool} {current} found at {}", location.display()));
-        if ctx.args.skip_updates {
+        if ctx.args.skips_updates() {
             ctx.out.skip("Update check suppressed by --skip-updates.");
             ctx.out.record(tool, Status::Skipped, &current, "");
             return Ok(());

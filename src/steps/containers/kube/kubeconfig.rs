@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 
 use crate::context::Context;
+use crate::options::OptionalPart;
 use crate::output::Status;
 use crate::system;
 
@@ -151,7 +152,7 @@ pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
         created.push("EXAMPLE.yaml.template".into());
     }
 
-    if ctx.args.no_kube_scaffold {
+    if !ctx.args.includes(OptionalPart::KubeScaffold) {
         ctx.out
             .skip("scaffold contexts skipped by --no-kube-scaffold");
     } else {
@@ -205,7 +206,7 @@ fn write_generated(ctx: &Context, path: &Path, content: &str, marker: &str) -> R
             ));
             return Ok(false);
         }
-        if !ctx.args.force || existing == content {
+        if !ctx.args.forces_downloads() || existing == content {
             return Ok(false);
         }
     }

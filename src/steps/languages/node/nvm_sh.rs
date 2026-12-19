@@ -77,7 +77,7 @@ fn ensure_nvm(ctx: &mut Context, dir: &Path) -> Result<()> {
         .then(|| nvm_version(&ctx.programs, dir, "nvm --version"))
         .flatten();
     if let Some(version) = &installed
-        && ctx.args.skip_updates
+        && ctx.args.skips_updates()
     {
         ctx.out
             .ok(&format!("nvm {version} found in {}", dir.display()));
@@ -154,7 +154,7 @@ fn install_nvm(ctx: &mut Context, dir: &Path, tag: &str, status: Status) -> Resu
 
 fn ensure_node(ctx: &mut Context, dir: &Path) -> Result<NodeHealth> {
     ctx.out
-        .phase(&format!("Node ({}) via nvm", ctx.args.node_version));
+        .phase(&format!("Node ({}) via nvm", ctx.args.node()));
     let target = NodeTarget::resolve(ctx);
     ctx.out.info(&format!("Target Node version: {target}"));
     let active = nvm_version(&ctx.programs, dir, "nvm version default");
