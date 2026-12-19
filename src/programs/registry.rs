@@ -1,6 +1,7 @@
 use std::process::{Command, Stdio};
 
-#[derive(Clone, Copy)]
+/// Whose variables the registry key holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegistryScope {
     Machine,
     User,

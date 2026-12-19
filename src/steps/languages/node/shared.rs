@@ -46,10 +46,9 @@ pub fn settle_node(
             report_node(ctx, active, target);
             return NodeWork::Settled;
         }
-        ActiveNode::Other if ctx.args.skip_updates => {
-            ctx.out.skip("Node switch suppressed by --skip-updates.");
-            ctx.out
-                .record("Node", Status::Skipped, shown, &format!("target {target}"));
+        ActiveNode::Other if ctx.args().skips_updates() => {
+            ctx.skip("Node switch suppressed by --skip-updates.");
+            ctx.record("Node", Status::Skipped, shown, &format!("target {target}"));
             return NodeWork::Settled;
         }
         ActiveNode::Other => Status::WouldUpdate,
@@ -58,9 +57,8 @@ pub fn settle_node(
     if !ctx.dry_run() {
         return NodeWork::Switch;
     }
-    ctx.out.act(&format!("would run: {would_run}"));
-    ctx.out
-        .record("Node", dry_status, shown, &format!("-> {target}"));
+    ctx.act(&format!("would run: {would_run}"));
+    ctx.record("Node", dry_status, shown, &format!("-> {target}"));
     NodeWork::Settled
 }
 
@@ -68,17 +66,16 @@ pub fn report_node(ctx: &mut Context, before: Option<&Version>, now: &NodeTarget
     let shown = now.to_string();
     match before {
         Some(before) if now.is(before) => {
-            ctx.out.ok(&format!("Node {now} is installed and active."));
-            ctx.out.record("Node", Status::UpToDate, &shown, "");
+            ctx.ok(&format!("Node {now} is installed and active."));
+            ctx.record("Node", Status::UpToDate, &shown, "");
         }
         Some(before) => {
-            ctx.out.ok(&format!("Node switched: {before} -> {now}"));
-            ctx.out
-                .record("Node", Status::Updated, &shown, &format!("was {before}"));
+            ctx.ok(&format!("Node switched: {before} -> {now}"));
+            ctx.record("Node", Status::Updated, &shown, &format!("was {before}"));
         }
         None => {
-            ctx.out.ok(&format!("Node {now} installed and active."));
-            ctx.out.record("Node", Status::Installed, &shown, "");
+            ctx.ok(&format!("Node {now} installed and active."));
+            ctx.record("Node", Status::Installed, &shown, "");
         }
     }
 }

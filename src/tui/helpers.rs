@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::io::IsTerminal;
 use std::process::Command;
 use std::sync::Arc;
@@ -13,14 +14,11 @@ use crate::options::CliArgs;
 use crate::output::{Event, Output, OutputTarget};
 use crate::programs::Programs;
 use crate::runner::{self, CancelToken, Outcome};
-use crate::system::Platform;
+use crate::system::{Environment, Platform};
 use crate::tui::data_structures::{App, AppEvent, Suspend, TuiArgs};
 use crate::tui::views;
 
 const TICK: Duration = Duration::from_millis(100);
-
-/// Forces the command-line output even in a terminal without other options.
-pub const PLAIN_FLAG: &str = "--plain";
 
 const RUN_ONCE_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce";
 const RUN_ONCE_VALUE: &str = "devsetup";
@@ -33,9 +31,9 @@ pub fn wanted(args: &[String]) -> bool {
         && TuiArgs::parse(args).is_ok()
 }
 
-pub fn run(args: Vec<String>) -> Result<i32> {
+pub fn run(args: Vec<String>, env: Environment) -> Result<i32> {
     let args = TuiArgs::parse(&args)?;
-    let mut app = App::new(args.resume);
+    let mut app = App::new(args.resume, env);
     let terminal = ratatui::init();
     let result = event_loop(terminal, &mut app);
     ratatui::restore();
@@ -89,10 +87,16 @@ fn cli_args(options: Vec<String>) -> Result<CliArgs> {
 
 /// Lists the steps on a worker thread and, when `check` is set, dry-runs them all,
 /// reporting both to the screen.
-pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender<AppEvent>) {
+pub fn spawn_scan(
+    generation: u64,
+    options: Vec<String>,
+    check: bool,
+    env: Environment,
+    tx: Sender<AppEvent>,
+) {
     thread::spawn(move || {
         let listing = cli_args(options.clone())
-            .and_then(runner::listing)
+            .and_then(|args| runner::listing(args, &env))
             .map_err(|err| format!("{err:#}"));
         let listed = listing.is_ok();
         let _ = tx.send(AppEvent::Listed {
@@ -106,7 +110,7 @@ pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender
         let result = forward_events(
             &tx,
             |event| AppEvent::Scan { generation, event },
-            |target| runner::execute(cli_args(scan_args)?, target, &CancelToken::new()),
+            |target| runner::execute(cli_args(scan_args)?, &env, target, &CancelToken::new()),
         );
         let _ = tx.send(AppEvent::Scanned { generation, result });
     });
@@ -114,10 +118,15 @@ pub fn spawn_scan(generation: u64, options: Vec<String>, check: bool, tx: Sender
 
 /// Runs devsetup with `options` on a worker thread, reporting every line to the screen.
 /// `cancel` stops it before its next step.
-pub fn start_run(options: Vec<String>, cancel: CancelToken, tx: Sender<AppEvent>) {
+pub fn start_run(
+    options: Vec<String>,
+    cancel: CancelToken,
+    env: Environment,
+    tx: Sender<AppEvent>,
+) {
     thread::spawn(move || {
         let result = forward_events(&tx, AppEvent::Run, |target| {
-            runner::execute(cli_args(options)?, target, &cancel)
+            runner::execute(cli_args(options)?, &env, target, &cancel)
         });
         let _ = tx.send(AppEvent::RunDone(result));
     });
@@ -158,7 +167,7 @@ fn confirm_sudo() -> bool {
 fn run_plain(app: &mut App) {
     let args = app.plan_args();
     println!("$ devsetup {}", args.join(" "));
-    if let Err(err) = runner::run(args) {
+    if let Err(err) = runner::run(args, &app.env) {
         println!("error: {err:#}");
     }
     println!("\npress Enter to return to the devsetup screen");
@@ -167,7 +176,7 @@ fn run_plain(app: &mut App) {
 }
 
 fn open_shell(app: &mut App) {
-    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "sh".into());
+    let shell = app.env.shell().unwrap_or(OsStr::new("sh"));
     println!("starting a fresh shell; exit it to finish");
     let _ = Command::new(shell).status();
     app.quit = true;
@@ -175,7 +184,7 @@ fn open_shell(app: &mut App) {
 
 /// Registers devsetup to start again at the next sign-in, then restarts Windows.
 fn restart(app: &mut App) {
-    match register_resume().and_then(|()| schedule_restart()) {
+    match register_resume(&app.env).and_then(|()| schedule_restart()) {
         Ok(()) => {
             println!(
                 "Windows restarts in {RESTART_DELAY_SECONDS} seconds; devsetup opens again after you sign in."
@@ -190,8 +199,8 @@ fn restart(app: &mut App) {
     }
 }
 
-fn register_resume() -> Result<()> {
-    let command = resume_command()?;
+fn register_resume(env: &Environment) -> Result<()> {
+    let command = resume_command(env)?;
     succeed(Command::new("reg").args([
         "add",
         RUN_ONCE_KEY,
@@ -207,14 +216,14 @@ fn register_resume() -> Result<()> {
 
 /// The line RunOnce starts: devsetup with `--resume`, inside Windows Terminal when it is
 /// installed so the session gets its colours and font.
-fn resume_command() -> Result<String> {
+fn resume_command(env: &Environment) -> Result<String> {
     let exe = std::env::current_exe().context("cannot find devsetup's own path")?;
     let line = format!(
         "{} {}",
         quoted(&exe.display().to_string()),
         TuiArgs::resume_flag()
     );
-    Ok(windows_terminal().map_or(line.clone(), |terminal| {
+    Ok(windows_terminal(env).map_or(line.clone(), |terminal| {
         format!("{} {line}", quoted(&terminal))
     }))
 }
@@ -227,9 +236,9 @@ fn quoted(word: &str) -> String {
     }
 }
 
-fn windows_terminal() -> Option<String> {
-    let mut programs = Programs::new(Arc::new(Output::new(OutputTarget::Console)));
-    if let Ok(platform) = Platform::detect() {
+fn windows_terminal(env: &Environment) -> Option<String> {
+    let mut programs = Programs::new(Arc::new(Output::new(OutputTarget::Console)), env.clone());
+    if let Ok(platform) = Platform::detect(env) {
         programs.refresh_path(&platform);
     }
     programs.find("wt").map(|path| path.display().to_string())

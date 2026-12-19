@@ -12,27 +12,27 @@ pub fn ghostty_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, Str
         .map(|name| dir.join(name))
         .find(|path| path.is_file())
         .unwrap_or_else(|| dir.join("config"));
-    let theme = dir.join("themes").join(palette.slug);
-    let config_text = set_assignment(&read(&config), "theme", palette.slug);
+    let theme = dir.join("themes").join(palette.slug());
+    let config_text = set_assignment(&read(&config), "theme", palette.slug());
     Ok(vec![(theme, ghostty_theme(palette)), (config, config_text)])
 }
 
 #[must_use]
 fn ghostty_theme(palette: &Palette) -> String {
     let entries: String = palette
-        .ansi
+        .ansi()
         .iter()
         .enumerate()
         .map(|(index, color)| format!("palette = {index}={color}\n"))
         .collect();
     format!(
         "# {} — written by devsetup\nbackground = {}\nforeground = {}\ncursor-color = {}\nselection-background = {}\nselection-foreground = {}\n{entries}",
-        palette.name,
-        palette.background,
-        palette.foreground,
-        palette.cursor,
-        palette.selection_background,
-        palette.selection_foreground
+        palette.name(),
+        palette.background(),
+        palette.foreground(),
+        palette.cursor(),
+        palette.selection_background(),
+        palette.selection_foreground()
     )
 }
 

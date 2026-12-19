@@ -5,14 +5,13 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::output::Status;
-use crate::programs::Programs;
 use crate::step::Step;
 use crate::system::{self, Version};
 
 const WINGET_ID: &str = "Google.Protobuf";
 
 pub fn label(ctx: &Context) -> String {
-    format!("Protobuf (protoc, minimum {})", ctx.args.min_protoc)
+    format!("Protobuf (protoc, minimum {})", ctx.args().min_protoc())
 }
 
 /// protoc, with a hard minimum version (`--min-protoc`): gRPC toolchains break silently
@@ -26,13 +25,13 @@ pub fn label(ctx: &Context) -> String {
 /// user PATH (winget does not always register its Links folder, e.g. on managed machines);
 /// on Linux the shell-env step puts `~/.local/bin` first on PATH.
 pub fn run(ctx: &mut Context) -> Result<()> {
-    if ctx.platform.is_windows() {
+    if ctx.platform().is_windows() {
         run_windows(ctx)?;
         persist_windows_path(ctx)
     } else {
         run_linux(ctx)?;
-        if ctx.args.no_config && !ctx.dry_run() {
-            ctx.out.warn("--no-config leaves the shell files alone; make sure ~/.local/bin is on PATH (first) for protoc.");
+        if !ctx.args().manages_config_files() && !ctx.dry_run() {
+            ctx.warn("--no-config leaves the shell files alone; make sure ~/.local/bin is on PATH (first) for protoc.");
         }
         Ok(())
     }
@@ -41,8 +40,8 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 /// Windows: puts the folder of the installed protoc into the user PATH unless the registry
 /// PATH already has it. Nothing to do when there is no protoc (e.g. a dry run before install).
 fn persist_windows_path(ctx: &mut Context) -> Result<()> {
-    ctx.programs.refresh_path(&ctx.platform);
-    let Some(dir) = windows_protoc(&ctx.programs)
+    ctx.refresh_path();
+    let Some(dir) = windows_protoc(ctx)
         .as_deref()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
@@ -50,11 +49,11 @@ fn persist_windows_path(ctx: &mut Context) -> Result<()> {
         return Ok(());
     };
     if let Err(error) = ctx.ensure_user_path(&dir) {
-        ctx.out.fail(&format!(
+        ctx.fail(&format!(
             "protoc is installed in {} but could not be added to PATH: {error:#}",
             dir.display()
         ));
-        ctx.out.record(
+        ctx.record(
             "Protobuf PATH",
             Status::Failed,
             "",
@@ -66,13 +65,15 @@ fn persist_windows_path(ctx: &mut Context) -> Result<()> {
 
 /// The protoc a new terminal should run: the one on the search PATH, else where winget puts
 /// it -- the Links folder of a portable install, or the package folder itself.
-fn windows_protoc(programs: &Programs) -> Option<PathBuf> {
-    if let Some(found) = programs.find("protoc") {
+fn windows_protoc(ctx: &Context) -> Option<PathBuf> {
+    if let Some(found) = ctx.find("protoc") {
         return Some(found);
     }
     let roots: Vec<PathBuf> = [
-        std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join(r"Microsoft\WinGet")),
-        std::env::var_os("ProgramFiles").map(|dir| PathBuf::from(dir).join("WinGet")),
+        ctx.env()
+            .local_app_data()
+            .map(|dir| dir.join(r"Microsoft\WinGet")),
+        ctx.env().program_files().map(|dir| dir.join("WinGet")),
     ]
     .into_iter()
     .flatten()
@@ -94,8 +95,8 @@ fn windows_protoc(programs: &Programs) -> Option<PathBuf> {
     links.chain(packages).find(|path| path.is_file())
 }
 
-fn protoc_version(programs: &Programs) -> Option<Version> {
-    programs.tool_version("protoc", &["--version"])
+fn protoc_version(ctx: &Context) -> Option<Version> {
+    ctx.tool_version("protoc", &["--version"])
 }
 
 /// When the minimum version is checked.
@@ -109,45 +110,42 @@ enum Moment {
 
 /// Reports whether `version` meets the minimum; `None` when it cannot be parsed.
 fn check_minimum(ctx: &Context, version: Option<&Version>, moment: Moment) -> Option<bool> {
-    let minimum = &ctx.args.min_protoc;
-    let (Some(version), Ok(wanted)) = (version, minimum.parse::<Version>()) else {
-        ctx.out.warn(&format!(
-            "Could not parse protoc version '{}'; cannot verify the {minimum} minimum.",
-            version.map_or("unknown", Version::as_str)
+    let minimum = ctx.args().min_protoc();
+    let Some(version) = version else {
+        ctx.warn(&format!(
+            "Could not parse protoc version 'unknown'; cannot verify the {minimum} minimum."
         ));
         return None;
     };
-    if version.meets_minimum(&wanted) {
+    if version.meets_minimum(minimum) {
         if version.is_prerelease() {
-            ctx.out.warn(&format!(
+            ctx.warn(&format!(
                 "protoc {version} meets {minimum} but is a prerelease build."
             ));
         }
-        ctx.out.ok(&format!(
+        ctx.ok(&format!(
             "protoc {version} satisfies the required minimum of {minimum}."
         ));
         Some(true)
     } else {
         let message = format!("protoc {version} is BELOW the required minimum of {minimum}.");
         match moment {
-            Moment::BeforeInstall => ctx.out.warn(&message),
-            Moment::AfterInstall => ctx.out.fail(&message),
+            Moment::BeforeInstall => ctx.warn(&message),
+            Moment::AfterInstall => ctx.fail(&message),
         }
         Some(false)
     }
 }
 
 fn finish(ctx: &mut Context, before: Option<&str>) {
-    if ctx.platform.is_windows() {
+    if ctx.platform().is_windows() {
         // Before checking, so a portable install whose folder winget left off PATH still counts.
         let _ = persist_windows_path(ctx);
     }
-    ctx.programs.refresh_path(&ctx.platform);
-    let Some(new) = protoc_version(&ctx.programs) else {
-        ctx.out.warn(
-            "protobuf installed, but protoc is not yet visible on PATH. Open a new terminal.",
-        );
-        ctx.out.record(
+    ctx.refresh_path();
+    let Some(new) = protoc_version(ctx) else {
+        ctx.warn("protobuf installed, but protoc is not yet visible on PATH. Open a new terminal.");
+        ctx.record(
             "Protobuf",
             Status::Installed,
             "",
@@ -158,34 +156,31 @@ fn finish(ctx: &mut Context, before: Option<&str>) {
     if check_minimum(ctx, Some(&new), Moment::AfterInstall) == Some(false) {
         // Almost always an older copy that still comes first on PATH.
         let location = ctx
-            .programs
             .find("protoc")
             .map(|path| path.display().to_string())
             .unwrap_or_default();
-        ctx.out.fail(&format!(
+        ctx.fail(&format!(
             "protoc on PATH still does not meet the minimum. Check PATH order: {location}"
         ));
-        ctx.out.record(
+        ctx.record(
             "Protobuf",
             Status::Failed,
             new.as_str(),
-            &format!("below min {}", ctx.args.min_protoc),
+            &format!("below min {}", ctx.args().min_protoc()),
         );
         return;
     }
     match before {
         None => {
-            ctx.out.ok(&format!("protoc {new} installed."));
-            ctx.out
-                .record("Protobuf", Status::Installed, new.as_str(), "");
+            ctx.ok(&format!("protoc {new} installed."));
+            ctx.record("Protobuf", Status::Installed, new.as_str(), "");
         }
         Some(before) if new.is_tagged(before) => {
-            ctx.out
-                .record("Protobuf", Status::UpToDate, new.as_str(), "")
+            ctx.record("Protobuf", Status::UpToDate, new.as_str(), "")
         }
         Some(before) => {
-            ctx.out.ok(&format!("protoc updated: {before} -> {new}"));
-            ctx.out.record(
+            ctx.ok(&format!("protoc updated: {before} -> {new}"));
+            ctx.record(
                 "Protobuf",
                 Status::Updated,
                 new.as_str(),
@@ -196,115 +191,105 @@ fn finish(ctx: &mut Context, before: Option<&str>) {
 }
 
 fn run_windows(ctx: &mut Context) -> Result<()> {
-    ctx.out.phase("A) Checking whether protoc is installed");
-    let Some(location) = ctx.programs.find("protoc") else {
-        ctx.out.info("protoc was not found on PATH.");
-        ctx.out.phase("B) Installing protobuf via winget");
+    ctx.phase("A) Checking whether protoc is installed");
+    let Some(location) = ctx.find("protoc") else {
+        ctx.info("protoc was not found on PATH.");
+        ctx.phase("B) Installing protobuf via winget");
         if ctx.dry_run() {
-            ctx.out
-                .act(&format!("would run: winget install --id {WINGET_ID}"));
-            ctx.out.record("Protobuf", Status::WouldInstall, "", "");
+            ctx.act(&format!("would run: winget install --id {WINGET_ID}"));
+            ctx.record("Protobuf", Status::WouldInstall, "", "");
             return Ok(());
         }
-        ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out)?;
+        ctx.install_package(WINGET_ID)?;
         finish(ctx, None);
         return Ok(());
     };
 
-    let installed = protoc_version(&ctx.programs);
+    let installed = protoc_version(ctx);
     let current = installed
         .as_ref()
         .map_or_else(|| "unknown".into(), Version::to_string);
-    ctx.out
-        .ok(&format!("protoc {current} found at {}", location.display()));
+    ctx.ok(&format!("protoc {current} found at {}", location.display()));
     let meets = check_minimum(ctx, installed.as_ref(), Moment::BeforeInstall);
-    let managed = ctx.packages.is_installed(&ctx.programs, WINGET_ID);
+    let managed = ctx.is_package_installed(WINGET_ID);
     if !managed {
         // A winget install would not replace a hand-placed protoc; PATH order picks the winner.
-        ctx.out.warn(&format!(
+        ctx.warn(&format!(
             "This protoc is not winget-managed; it lives at {}.",
             location.display()
         ));
         if meets == Some(false) {
-            ctx.out.warn("Installing the winget package will NOT remove it. Whichever appears first on PATH wins.");
+            ctx.warn("Installing the winget package will NOT remove it. Whichever appears first on PATH wins.");
         }
     }
-    if ctx.args.skip_updates && meets != Some(false) {
-        ctx.out.skip("Update check suppressed by --skip-updates.");
-        ctx.out.record("Protobuf", Status::Skipped, &current, "");
+    if ctx.args().skips_updates() && meets != Some(false) {
+        ctx.skip("Update check suppressed by --skip-updates.");
+        ctx.record("Protobuf", Status::Skipped, &current, "");
         return Ok(());
     }
 
-    ctx.out.phase("B) Checking for a newer protobuf release");
-    let upgrade = managed
-        && ctx
-            .packages
-            .upgrade_available(&ctx.programs, WINGET_ID, &ctx.out);
+    ctx.phase("B) Checking for a newer protobuf release");
+    let upgrade = managed && ctx.has_package_upgrade(WINGET_ID);
     if meets == Some(false) {
-        ctx.out.info(&format!(
+        ctx.info(&format!(
             "Action required: protoc must reach {}.",
-            ctx.args.min_protoc
+            ctx.args().min_protoc()
         ));
     } else if !upgrade {
-        ctx.out.ok(&format!("protoc is up to date ({current})."));
-        ctx.out.record("Protobuf", Status::UpToDate, &current, "");
+        ctx.ok(&format!("protoc is up to date ({current})."));
+        ctx.record("Protobuf", Status::UpToDate, &current, "");
         return Ok(());
     } else {
         let latest = ctx
-            .packages
-            .available_version(&ctx.programs, WINGET_ID)
+            .available_package_version(WINGET_ID)
             .unwrap_or_else(|| "newer version".into());
-        ctx.out
-            .info(&format!("Update available: {current} -> {latest}"));
+        ctx.info(&format!("Update available: {current} -> {latest}"));
     }
 
-    ctx.out.phase("C) Updating protobuf");
+    ctx.phase("C) Updating protobuf");
     if ctx.dry_run() {
         let verb = if managed { "upgrade" } else { "install" };
-        ctx.out
-            .act(&format!("would run: winget {verb} --id {WINGET_ID}"));
-        ctx.out.record(
+        ctx.act(&format!("would run: winget {verb} --id {WINGET_ID}"));
+        ctx.record(
             "Protobuf",
             Status::WouldUpdate,
             &current,
-            &format!("min {}", ctx.args.min_protoc),
+            &format!("min {}", ctx.args().min_protoc()),
         );
         return Ok(());
     }
     if managed {
-        ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?
+        ctx.upgrade_package(WINGET_ID)?
     } else {
-        ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out)?
+        ctx.install_package(WINGET_ID)?
     }
     finish(ctx, Some(&current));
     Ok(())
 }
 
 fn run_linux(ctx: &mut Context) -> Result<()> {
-    let local_bin = ctx.platform.home.join(".local/bin");
-    ctx.out.phase("A) Checking whether protoc is installed");
-    let found = ctx.programs.find("protoc");
-    let current = found.as_ref().and_then(|_| protoc_version(&ctx.programs));
+    let local_bin = ctx.home().join(".local/bin");
+    ctx.phase("A) Checking whether protoc is installed");
+    let found = ctx.find("protoc");
+    let current = found.as_ref().and_then(|_| protoc_version(ctx));
     if let (Some(location), Some(version)) = (&found, &current) {
-        ctx.out
-            .ok(&format!("protoc {version} found at {}", location.display()));
+        ctx.ok(&format!("protoc {version} found at {}", location.display()));
     } else {
-        ctx.out.info("protoc was not found on PATH.");
+        ctx.info("protoc was not found on PATH.");
     }
     let meets = current
         .as_ref()
         .and_then(|version| check_minimum(ctx, Some(version), Moment::BeforeInstall));
 
     if let (Some(location), Some(version)) = (&found, &current) {
-        if ctx.args.skip_updates && meets != Some(false) {
-            ctx.out.skip("Update check suppressed by --skip-updates.");
-            ctx.out
-                .record("Protobuf", Status::Skipped, version.as_str(), "");
+        if ctx.args().skips_updates() && meets != Some(false) {
+            ctx.skip("Update check suppressed by --skip-updates.");
+            ctx.record("Protobuf", Status::Skipped, version.as_str(), "");
             return Ok(());
         }
         if system::system_owned(location) && meets == Some(true) {
-            ctx.out.info("This protoc is a system package and meets the minimum; the system upgrade keeps it current.");
-            ctx.out.record(
+            ctx.info("This protoc is a system package and meets the minimum; the system upgrade keeps it current.");
+            ctx.record(
                 "Protobuf",
                 Status::UpToDate,
                 version.as_str(),
@@ -313,33 +298,29 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
             return Ok(());
         }
         if system::system_owned(location) {
-            ctx.out.info(&format!("The system protoc is too old; installing a current one into {} (it comes first on PATH).", local_bin.display()));
+            ctx.info(&format!("The system protoc is too old; installing a current one into {} (it comes first on PATH).", local_bin.display()));
         }
     }
 
-    ctx.out.phase("B) Checking for the newest protobuf release");
-    let release = ctx.github_release(
-        "protocolbuffers/protobuf",
-        ctx.args.prerelease(Step::Protobuf),
-    )?;
+    ctx.phase("B) Checking for the newest protobuf release");
+    let release =
+        ctx.github_release("protocolbuffers/protobuf", ctx.args().track(Step::Protobuf))?;
     let tag = release["tag_name"].as_str().unwrap_or_default();
     let latest = tag.trim_start_matches('v').to_string();
-    ctx.out.info(&format!("Newest release: {latest}"));
+    ctx.info(&format!("Newest release: {latest}"));
     if let (Some(location), Some(version)) = (&found, &current)
         && !system::system_owned(location)
         && version.is_tagged(&latest)
     {
-        ctx.out.ok(&format!("protoc is up to date ({version})."));
-        ctx.out
-            .record("Protobuf", Status::UpToDate, version.as_str(), "");
+        ctx.ok(&format!("protoc is up to date ({version})."));
+        ctx.record("Protobuf", Status::UpToDate, version.as_str(), "");
         return Ok(());
     }
 
-    ctx.out
-        .phase(&format!("C) Installing protoc {latest} into ~/.local"));
+    ctx.phase(&format!("C) Installing protoc {latest} into ~/.local"));
     // Release candidates spell the version differently in asset names (v34.0-rc1 ships
     // protoc-34.0-rc-1-...), so pick the asset by its platform suffix.
-    let suffix = format!("-linux-{}.zip", ctx.platform.arch.protoc_name());
+    let suffix = format!("-linux-{}.zip", ctx.platform().arch().protoc_name());
     let asset = release["assets"]
         .as_array()
         .into_iter()
@@ -351,13 +332,13 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
     let url =
         format!("https://github.com/protocolbuffers/protobuf/releases/download/{tag}/{asset}");
     if ctx.dry_run() {
-        ctx.out.act(&format!("would download {url}"));
+        ctx.act(&format!("would download {url}"));
         let status = if current.is_some() {
             Status::WouldUpdate
         } else {
             Status::WouldInstall
         };
-        ctx.out.record(
+        ctx.record(
             "Protobuf",
             status,
             current.as_ref().map_or("", Version::as_str),
@@ -368,7 +349,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
     let dir = system::scratch_dir("protoc")?;
     let archive = dir.path().join(&asset);
     ctx.download(&url, &archive)?;
-    let local = ctx.platform.home.join(".local");
+    let local = ctx.home().join(".local");
     let extracted = system::extract_zip(&archive, &local, |name| {
         (name == "bin/protoc" || name.starts_with("include/")).then(|| PathBuf::from(name))
     })?;
@@ -376,7 +357,7 @@ fn run_linux(ctx: &mut Context) -> Result<()> {
         bail!("{asset} contained no protoc binary");
     }
     system::make_executable(&local_bin.join("protoc"))?;
-    ctx.out.ok(&format!(
+    ctx.ok(&format!(
         "installed protoc {latest} -> {}",
         local_bin.join("protoc").display()
     ));

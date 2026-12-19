@@ -118,13 +118,13 @@ fn push_to_last(reports: &mut [StepReport], add: impl FnOnce(&mut StepReport)) {
 
 fn single_outcome(record: &Record) -> Outcome {
     let note = record.note();
-    let action = if note.is_empty() || record.status.changes() {
-        record.status.action().to_string()
+    let action = if note.is_empty() || record.status().changes() {
+        record.status().action().to_string()
     } else {
-        format!("{} · {note}", record.status.action())
+        format!("{} · {note}", record.status().action())
     };
     Outcome {
-        installed: record.version.clone(),
+        installed: record.version().to_string(),
         latest: record.latest().into(),
         action,
         tone: record.tone(),
@@ -134,7 +134,7 @@ fn single_outcome(record: &Record) -> Outcome {
 fn combined_outcome(records: &[Record]) -> Outcome {
     let changes = records
         .iter()
-        .filter(|record| record.status.changes())
+        .filter(|record| record.status().changes())
         .count();
     let failures = records
         .iter()
@@ -152,7 +152,7 @@ fn combined_outcome(records: &[Record]) -> Outcome {
     };
     let first = &records[0];
     Outcome {
-        installed: first.version.clone(),
+        installed: first.version().to_string(),
         latest: first.latest().into(),
         action: format!("{state} · {} parts", records.len()),
         tone: records
@@ -169,12 +169,7 @@ mod tests {
 
     fn events() -> Vec<Event> {
         let record = |tool: &str, status, version: &str, detail: &str| {
-            Event::Record(Record {
-                tool: tool.into(),
-                status,
-                version: version.into(),
-                detail: detail.into(),
-            })
+            Event::Record(Record::new(tool, status, version, detail))
         };
         vec![
             Event::Line {

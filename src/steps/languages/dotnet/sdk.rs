@@ -1,15 +1,15 @@
 use std::path::PathBuf;
 
-use crate::programs::Programs;
+use crate::context::Context;
 use crate::steps::languages::dotnet::channel::Channel;
 use crate::system::Version;
 
 /// Installed SDK versions from `dotnet --list-sdks` (`10.0.100 [C:\Program Files\dotnet\sdk]`).
-pub fn installed_sdks(programs: &Programs) -> Vec<(Version, PathBuf)> {
-    let Some(run) = programs.capture("dotnet", &["--list-sdks"]) else {
+pub fn installed_sdks(ctx: &Context) -> Vec<(Version, PathBuf)> {
+    let Some(run) = ctx.capture("dotnet", &["--list-sdks"]) else {
         return Vec::new();
     };
-    run.stdout
+    run.stdout()
         .lines()
         .filter_map(|line| {
             let (version, path) = line.trim().split_once(' ')?;
@@ -21,9 +21,9 @@ pub fn installed_sdks(programs: &Programs) -> Vec<(Version, PathBuf)> {
         .collect()
 }
 
-pub fn channel_sdks(programs: &Programs, channel: &Channel) -> Vec<(Version, PathBuf)> {
+pub fn channel_sdks(ctx: &Context, channel: &Channel) -> Vec<(Version, PathBuf)> {
     let prefix = format!("{}.", channel.major());
-    installed_sdks(programs)
+    installed_sdks(ctx)
         .into_iter()
         .filter(|(version, _)| version.as_str().starts_with(&prefix))
         .collect()

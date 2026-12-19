@@ -22,15 +22,14 @@ impl Context {
             .into_iter()
             .filter_map(|scope| registry_value(scope, "Path"))
             .any(|path| {
-                std::env::split_paths(&self.programs.expand_windows_vars(&path))
+                std::env::split_paths(&self.expand_windows_vars(&path))
                     .any(|entry| comparable(&entry) == wanted)
             });
         if persisted {
             return Ok(false);
         }
         if self.dry_run() {
-            self.out
-                .act(&format!("would add {} to the user PATH", dir.display()));
+            self.act(&format!("would add {} to the user PATH", dir.display()));
             return Ok(true);
         }
         let current = registry_value(RegistryScope::User, "Path").unwrap_or_default();
@@ -41,7 +40,7 @@ impl Context {
         } else {
             format!("{current};{dir_text}")
         };
-        let run = self.programs.capture(
+        let run = self.capture(
             "reg",
             &[
                 "add",
@@ -58,13 +57,13 @@ impl Context {
         if !run.as_ref().is_some_and(CommandOutput::success) {
             bail!(
                 "could not write the user PATH: {}",
-                run.map(|run| run.stderr.trim().to_string())
+                run.map(|run| run.stderr().trim().to_string())
                     .unwrap_or_default()
             );
         }
         broadcast_environment_change();
-        self.programs.refresh_path(&self.platform);
-        self.out.ok(&format!(
+        self.refresh_path();
+        self.ok(&format!(
             "added {} to the user PATH (new terminals pick it up)",
             dir.display()
         ));

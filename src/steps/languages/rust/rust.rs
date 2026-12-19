@@ -1,8 +1,8 @@
 use anyhow::{Result, bail};
 
 use crate::context::Context;
+use crate::options::Track;
 use crate::output::Status;
-use crate::programs::Programs;
 use crate::step::Step;
 use crate::steps::languages::rust::pending_update::{ActiveToolchain, PendingUpdate};
 use crate::steps::languages::rust::update::{UpdateOutcome, WINGET_ID, apply, preview};
@@ -19,43 +19,40 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     let toolchain = toolchain(ctx);
     // rustc links through the system C toolchain (cc, ld).
     ctx.ensure_prerequisites("Rust (linker)", &["build-essential"], &["base-devel"])?;
-    ctx.out
-        .phase("A) Checking whether the Rust toolchain is installed");
-    let Some(rustup) = ctx.programs.find("rustup") else {
+    ctx.phase("A) Checking whether the Rust toolchain is installed");
+    let Some(rustup) = ctx.find("rustup") else {
         return install(ctx, toolchain);
     };
     let rustup_version = ctx
-        .programs
         .tool_version("rustup", &["--version"])
         .map_or_else(|| "unknown".into(), |version| version.to_string());
-    ctx.out.ok(&format!(
+    ctx.ok(&format!(
         "rustup {rustup_version} found at {}",
         rustup.display()
     ));
-    let rustc = rustc_version(&ctx.programs);
+    let rustc = rustc_version(ctx);
     let active = active_toolchain(ctx, rustc.as_ref(), toolchain);
     let before = rustc.as_ref().map_or("", Version::as_str);
-    if ctx.args.skip_updates {
-        ctx.out.skip("Update check suppressed by --skip-updates.");
-        ctx.out.record("Rust", Status::Skipped, before, "");
+    if ctx.args().skips_updates() {
+        ctx.skip("Update check suppressed by --skip-updates.");
+        ctx.record("Rust", Status::Skipped, before, "");
         return Ok(());
     }
 
-    ctx.out
-        .phase("B) Checking for toolchain updates (rustup check)");
+    ctx.phase("B) Checking for toolchain updates (rustup check)");
     let pending = PendingUpdate::all(active, &rustup_check(ctx));
     if pending.is_empty() {
-        ctx.out.ok(&format!(
+        ctx.ok(&format!(
             "Rust is up to date (rustc {before}, rustup {rustup_version})."
         ));
-        ctx.out.record("Rust", Status::UpToDate, before, "");
+        ctx.record("Rust", Status::UpToDate, before, "");
         return Ok(());
     }
 
-    ctx.out.phase("C) Updating Rust");
+    ctx.phase("C) Updating Rust");
     if ctx.dry_run() {
         preview(ctx, &pending, toolchain);
-        ctx.out.record("Rust", Status::WouldUpdate, before, "");
+        ctx.record("Rust", Status::WouldUpdate, before, "");
         return Ok(());
     }
     let outcomes = pending
@@ -67,47 +64,43 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 }
 
 fn install(ctx: &mut Context, toolchain: &str) -> Result<()> {
-    ctx.out.info("rustup was not found on PATH.");
-    ctx.out
-        .phase(&format!("B) Installing rustup + the {toolchain} toolchain"));
+    ctx.info("rustup was not found on PATH.");
+    ctx.phase(&format!("B) Installing rustup + the {toolchain} toolchain"));
     if ctx.dry_run() {
-        ctx.out.act(&format!(
+        ctx.act(&format!(
             "would install rustup and the {toolchain} toolchain"
         ));
-        ctx.out.record("Rust", Status::WouldInstall, "", "");
+        ctx.record("Rust", Status::WouldInstall, "", "");
         return Ok(());
     }
     install_rustup(ctx)?;
-    ctx.programs.refresh_path(&ctx.platform);
-    if ctx.programs.find("rustup").is_none() {
-        ctx.out
-            .warn("rustup installed, but not yet visible on PATH. Open a new terminal.");
-        ctx.out
-            .record("Rust", Status::Installed, "", "restart terminal for PATH");
+    ctx.refresh_path();
+    if ctx.find("rustup").is_none() {
+        ctx.warn("rustup installed, but not yet visible on PATH. Open a new terminal.");
+        ctx.record("Rust", Status::Installed, "", "restart terminal for PATH");
         return Ok(());
     }
-    ctx.programs
-        .run_logged(&ctx.out, "rustup", &["toolchain", "install", toolchain])?;
-    ctx.programs.capture("rustup", &["default", toolchain]);
-    let version = rustc_version(&ctx.programs);
+    ctx.run_logged("rustup", &["toolchain", "install", toolchain])?;
+    ctx.capture("rustup", &["default", toolchain]);
+    let version = rustc_version(ctx);
     let version = version.as_ref().map_or("", Version::as_str);
-    ctx.out.ok(&format!("Rust {version} installed."));
-    ctx.out.record("Rust", Status::Installed, version, "");
+    ctx.ok(&format!("Rust {version} installed."));
+    ctx.record("Rust", Status::Installed, version, "");
     Ok(())
 }
 
 /// Says which toolchain is active, and what is going to happen to it.
 fn active_toolchain(ctx: &Context, rustc: Option<&Version>, wanted: &str) -> ActiveToolchain {
     match rustc {
-        Some(version) => ctx.out.ok(&format!("rustc {version} active")),
-        None => ctx.out.warn(&format!(
+        Some(version) => ctx.ok(&format!("rustc {version} active")),
+        None => ctx.warn(&format!(
             "No active rustc toolchain. Will install {wanted}."
         )),
     }
-    let default = default_toolchain(&ctx.programs).unwrap_or_default();
+    let default = default_toolchain(ctx).unwrap_or_default();
     let active = ActiveToolchain::new(rustc, &default, wanted);
     if active == ActiveToolchain::OtherTrain {
-        ctx.out.info(&format!(
+        ctx.info(&format!(
             "Default toolchain is {default}; switching to {wanted}."
         ));
     }
@@ -118,19 +111,18 @@ fn active_toolchain(ctx: &Context, rustc: Option<&Version>, wanted: &str) -> Act
 /// failure.
 fn rustup_check(ctx: &Context) -> Vec<String> {
     let lines = ctx
-        .programs
         .capture("rustup", &["check"])
         .map(|run| system::clean_lines(&run.combined()))
         .unwrap_or_default();
     for line in &lines {
-        ctx.out.info(line);
+        ctx.info(line);
     }
     lines
 }
 
 fn report(ctx: &mut Context, before: &str, outcomes: &[UpdateOutcome]) {
-    ctx.programs.refresh_path(&ctx.platform);
-    let new = rustc_version(&ctx.programs);
+    ctx.refresh_path();
+    let new = rustc_version(ctx);
     let new = new.as_ref().map_or("", Version::as_str);
     let problems: Vec<&str> = outcomes
         .iter()
@@ -141,57 +133,52 @@ fn report(ctx: &mut Context, before: &str, outcomes: &[UpdateOutcome]) {
         .collect();
     if !problems.is_empty() {
         let problems = problems.join("; ");
-        ctx.out.fail(&problems);
-        ctx.out.record("Rust", Status::Failed, new, &problems);
+        ctx.fail(&problems);
+        ctx.record("Rust", Status::Failed, new, &problems);
     } else if new != before {
-        ctx.out.ok(&format!("Rust updated: {before} -> {new}"));
-        ctx.out
-            .record("Rust", Status::Updated, new, &format!("was {before}"));
+        ctx.ok(&format!("Rust updated: {before} -> {new}"));
+        ctx.record("Rust", Status::Updated, new, &format!("was {before}"));
     } else {
         let blocked = outcomes.iter().find_map(|outcome| match outcome {
             UpdateOutcome::Blocked(reason) => Some(reason.as_str()),
             UpdateOutcome::Done | UpdateOutcome::Failed(_) => None,
         });
-        ctx.out.ok(&format!("Rust is up to date ({new})."));
-        ctx.out
-            .record("Rust", Status::UpToDate, new, blocked.unwrap_or_default());
+        ctx.ok(&format!("Rust is up to date ({new})."));
+        ctx.record("Rust", Status::UpToDate, new, blocked.unwrap_or_default());
     }
 }
 
 /// `beta` is Rust's release-candidate train; it becomes the next stable six weeks later.
 fn toolchain(ctx: &Context) -> &'static str {
-    if ctx.args.prerelease(Step::Rust) {
-        "beta"
-    } else {
-        "stable"
+    match ctx.args().track(Step::Rust) {
+        Track::Prerelease => "beta",
+        Track::Stable => "stable",
     }
 }
 
 /// The default toolchain's name, e.g. `stable-x86_64-pc-windows-msvc`.
-fn default_toolchain(programs: &Programs) -> Option<String> {
-    let run = programs
+fn default_toolchain(ctx: &Context) -> Option<String> {
+    let run = ctx
         .capture("rustup", &["default"])
         .filter(|run| run.success())?;
-    run.stdout.split_whitespace().next().map(str::to_string)
+    run.stdout().split_whitespace().next().map(str::to_string)
 }
 
-fn rustc_version(programs: &Programs) -> Option<Version> {
-    programs.tool_version("rustc", &["--version"])
+fn rustc_version(ctx: &Context) -> Option<Version> {
+    ctx.tool_version("rustc", &["--version"])
 }
 
 fn install_rustup(ctx: &mut Context) -> Result<()> {
-    if ctx.platform.is_windows() {
-        return ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out);
+    if ctx.platform().is_windows() {
+        return ctx.install_package(WINGET_ID);
     }
     let dir = system::scratch_dir("rustup")?;
     let script = dir.path().join("rustup-init.sh");
     ctx.download("https://sh.rustup.rs", &script)?;
     // PATH comes from the shell-config step (it sources ~/.cargo/env).
-    let run = ctx
-        .programs
-        .run_attached("sh", &[&script.to_string_lossy(), "-y", "--no-modify-path"])?;
+    let run = ctx.run_attached("sh", &[&script.to_string_lossy(), "-y", "--no-modify-path"])?;
     if !run.success() {
-        bail!("rustup-init failed with exit code {}", run.code);
+        bail!("rustup-init failed with exit code {}", run.code());
     }
     Ok(())
 }

@@ -18,24 +18,23 @@ pub fn run(ctx: &mut Context) -> Result<()> {
     // Each binary is independent: one failing download must not stop the others.
     for kube_tool in KubeTool::ALL {
         let tool = kube_tool.name();
-        ctx.out.phase(tool);
+        ctx.phase(tool);
         if let Err(err) = kube_tool.install(ctx) {
-            ctx.out.fail(&format!("{err:#}"));
-            ctx.out
-                .record(tool, Status::Failed, "", &format!("{err:#}"));
+            ctx.fail(&format!("{err:#}"));
+            ctx.record(tool, Status::Failed, "", &format!("{err:#}"));
         }
     }
-    ctx.out.phase("shell completions");
+    ctx.phase("shell completions");
     completions(ctx)?;
-    ctx.out.phase("split kubeconfig (~/.kube/config.d)");
+    ctx.phase("split kubeconfig (~/.kube/config.d)");
     if ctx.skip_config("kubeconfig", "~/.kube layout") {
         return Ok(());
     }
     kubeconfig(ctx)?;
 
-    let zshrc = ctx.platform.home.join(".zshrc");
-    if zshrc.is_file() && ctx.platform.home.join(".oh-my-zsh").is_dir() {
-        ctx.out.phase("oh-my-zsh plugins (kubectl, helm)");
+    let zshrc = ctx.home().join(".zshrc");
+    if zshrc.is_file() && ctx.home().join(".oh-my-zsh").is_dir() {
+        ctx.phase("oh-my-zsh plugins (kubectl, helm)");
         ctx.add_omz_plugins(&zshrc, &["kubectl", "helm"])?;
     }
     Ok(())

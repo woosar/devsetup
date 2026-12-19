@@ -161,14 +161,14 @@ fn draw_selected(frame: &mut Frame, area: Rect, row: Option<&SummaryRow>) {
     let record = row.record;
     let mut lines = vec![
         Line::from(vec![
-            Span::styled(format!("{} ", record.status.label()), bold(record.tone())),
+            Span::styled(format!("{} ", record.status().label()), bold(record.tone())),
             Span::raw(record.shown_version().to_string()),
         ]),
         Line::from(Span::styled(format!("step: {}", row.report.label), dim())),
     ];
     lines.extend(
         record
-            .detail
+            .detail()
             .lines()
             .map(|text| Line::raw(text.to_string())),
     );
@@ -185,7 +185,7 @@ fn draw_selected(frame: &mut Frame, area: Rect, row: Option<&SummaryRow>) {
         "result"
     };
     let block = common::pane(
-        format!("{} · {tone}", record.tool),
+        format!("{} · {tone}", record.tool()),
         record.tone() == Tone::Fail,
     );
     frame.render_widget(

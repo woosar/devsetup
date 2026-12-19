@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use crate::context::Context;
+use crate::options::OptionalPart;
 use crate::output::Status;
 use crate::system;
 
@@ -36,19 +37,21 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         login_shell(ctx)?;
     }
 
-    let omz_dir = std::env::var_os("ZSH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ctx.platform.home.join(".oh-my-zsh"));
-    let custom_dir = std::env::var_os("ZSH_CUSTOM")
-        .map(PathBuf::from)
+    let omz_dir = ctx
+        .env()
+        .oh_my_zsh_dir()
+        .unwrap_or_else(|| ctx.home().join(".oh-my-zsh"));
+    let custom_dir = ctx
+        .env()
+        .oh_my_zsh_custom_dir()
         .unwrap_or_else(|| omz_dir.join("custom"));
-    ctx.out.phase("oh-my-zsh");
+    ctx.phase("oh-my-zsh");
     ctx.ensure_git_checkout(
         "oh-my-zsh",
         "https://github.com/ohmyzsh/ohmyzsh.git",
         &omz_dir,
     )?;
-    ctx.out.phase("powerlevel10k");
+    ctx.phase("powerlevel10k");
     let p10k_dir = custom_dir.join("themes").join("powerlevel10k");
     ctx.ensure_git_checkout(
         "powerlevel10k",
@@ -56,51 +59,46 @@ pub fn run(ctx: &mut Context) -> Result<()> {
         &p10k_dir,
     )?;
 
-    ctx.out.phase("~/.zshrc");
+    ctx.phase("~/.zshrc");
     if !ctx.skip_config("zshrc", "~/.zshrc") {
         zshrc(ctx, &omz_dir)?;
     }
-    ctx.out.phase("~/.p10k.zsh (prompt configuration)");
-    let p10k_path = ctx.platform.home.join(".p10k.zsh");
+    ctx.phase("~/.p10k.zsh (prompt configuration)");
+    let p10k_path = ctx.home().join(".p10k.zsh");
     ctx.ensure_file("p10k config", &p10k_path, P10K_CONFIG)?;
 
-    ctx.out.phase("Nerd Font (prompt icons)");
+    ctx.phase("Nerd Font (prompt icons)");
     nerd_font(ctx)
 }
 
 fn login_shell(ctx: &mut Context) -> Result<()> {
-    ctx.out.phase("Login shell");
+    ctx.phase("Login shell");
     let user = ctx
-        .programs
         .capture("id", &["-un"])
-        .map(|run| run.stdout.trim().to_string())
-        .unwrap_or_else(system::user_name);
+        .map(|run| run.stdout().trim().to_string())
+        .unwrap_or_else(|| ctx.env().user_name().to_string());
     let current = ctx
-        .programs
         .capture("getent", &["passwd", &user])
-        .and_then(|run| run.stdout.trim().rsplit(':').next().map(str::to_string))
+        .and_then(|run| run.stdout().trim().rsplit(':').next().map(str::to_string))
         .unwrap_or_default();
     if current.ends_with("/zsh") {
-        ctx.out.ok(&format!("login shell is {current}"));
-        ctx.out
-            .record("login shell", Status::UpToDate, "", &current);
+        ctx.ok(&format!("login shell is {current}"));
+        ctx.record("login shell", Status::UpToDate, "", &current);
         return Ok(());
     }
-    let Some(zsh) = ctx.programs.find("zsh") else {
+    let Some(zsh) = ctx.find("zsh") else {
         if ctx.dry_run() {
-            ctx.out
-                .act("would make zsh the login shell (chsh) once it is installed");
-            ctx.out
-                .record("login shell", Status::WouldUpdate, "", "zsh");
+            ctx.act("would make zsh the login shell (chsh) once it is installed");
+            ctx.record("login shell", Status::WouldUpdate, "", "zsh");
         }
         return Ok(());
     };
     let zsh = zsh.to_string_lossy().into_owned();
-    if ctx.args.no_chsh {
-        ctx.out.skip(&format!(
+    if !ctx.args().includes(OptionalPart::LoginShell) {
+        ctx.skip(&format!(
             "login shell is {current}; not changing it (--no-chsh)"
         ));
-        ctx.out.record(
+        ctx.record(
             "login shell",
             Status::Skipped,
             "",
@@ -109,8 +107,8 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
         return Ok(());
     }
     if ctx.dry_run() {
-        ctx.out.act(&format!("would run: chsh -s {zsh}"));
-        ctx.out.record(
+        ctx.act(&format!("would run: chsh -s {zsh}"));
+        ctx.record(
             "login shell",
             Status::WouldUpdate,
             "",
@@ -122,24 +120,24 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
     // stdin, which the TUI cannot hand over, while sudo reuses the credentials it confirmed
     // up front (`sudo -v`).
     let chsh = ["chsh", "-s", zsh.as_str(), user.as_str()];
-    let (program, args): (&str, &[&str]) = if ctx.programs.is_root() {
+    let (program, args): (&str, &[&str]) = if ctx.is_root() {
         (chsh[0], &chsh[1..])
     } else {
         ("sudo", &chsh)
     };
-    ctx.out.info(&format!("{program} {}", args.join(" ")));
-    let run = ctx.programs.run_attached(program, args)?;
+    ctx.info(&format!("{program} {}", args.join(" ")));
+    let run = ctx.run_attached(program, args)?;
     if !run.success() {
         bail!(
             "{program} {} failed with exit code {}",
             args.join(" "),
-            run.code
+            run.code()
         );
     }
-    ctx.out.ok(&format!(
+    ctx.ok(&format!(
         "login shell changed to {zsh} (takes effect at the next login)"
     ));
-    ctx.out.record(
+    ctx.record(
         "login shell",
         Status::Updated,
         "",
@@ -149,7 +147,7 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
 }
 
 fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
-    let path = ctx.platform.home.join(".zshrc");
+    let path = ctx.home().join(".zshrc");
     let existing = fs::read_to_string(&path).ok();
     let template = omz_dir.join("templates").join("zshrc.zsh-template");
     let original = match &existing {
@@ -157,14 +155,12 @@ fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
         // from the template (the old file is kept as a backup by the write below).
         Some(text) if !text.contains("oh-my-zsh.sh") => match fs::read_to_string(&template) {
             Ok(template_text) => {
-                ctx.out.info("~/.zshrc does not load oh-my-zsh; rebuilding it from the oh-my-zsh template (old file backed up)");
+                ctx.info("~/.zshrc does not load oh-my-zsh; rebuilding it from the oh-my-zsh template (old file backed up)");
                 template_text
             }
             Err(_) if ctx.dry_run() => {
-                ctx.out
-                    .act("would rebuild ~/.zshrc from the oh-my-zsh template");
-                ctx.out
-                    .record("zshrc", Status::WouldUpdate, "", "rebuild from template");
+                ctx.act("would rebuild ~/.zshrc from the oh-my-zsh template");
+                ctx.record("zshrc", Status::WouldUpdate, "", "rebuild from template");
                 return Ok(());
             }
             Err(err) => bail!(
@@ -175,14 +171,12 @@ fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
         Some(text) => text.clone(),
         None => match fs::read_to_string(&template) {
             Ok(text) => {
-                ctx.out
-                    .info("no ~/.zshrc yet; starting from the oh-my-zsh template");
+                ctx.info("no ~/.zshrc yet; starting from the oh-my-zsh template");
                 text
             }
             Err(_) if ctx.dry_run() => {
-                ctx.out
-                    .act("would create ~/.zshrc from the oh-my-zsh template");
-                ctx.out.record("zshrc", Status::WouldInstall, "", "");
+                ctx.act("would create ~/.zshrc from the oh-my-zsh template");
+                ctx.record("zshrc", Status::WouldInstall, "", "");
                 return Ok(());
             }
             Err(err) => bail!(
@@ -224,18 +218,16 @@ fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
 
     if existing.is_none() {
         if ctx.dry_run() {
-            ctx.out.act("would write ~/.zshrc");
-            ctx.out.record("zshrc", Status::WouldInstall, "", "");
+            ctx.act("would write ~/.zshrc");
+            ctx.record("zshrc", Status::WouldInstall, "", "");
             return Ok(());
         }
         fs::write(&path, &text)?;
-        ctx.out.ok("wrote ~/.zshrc");
-        ctx.out
-            .record("zshrc", Status::Installed, "", &path.display().to_string());
+        ctx.ok("wrote ~/.zshrc");
+        ctx.record("zshrc", Status::Installed, "", &path.display().to_string());
     } else if changes.is_empty() && existing.as_deref() == Some(original.as_str()) {
-        ctx.out
-            .ok("~/.zshrc already loads oh-my-zsh with powerlevel10k");
-        ctx.out.record("zshrc", Status::UpToDate, "", "");
+        ctx.ok("~/.zshrc already loads oh-my-zsh with powerlevel10k");
+        ctx.record("zshrc", Status::UpToDate, "", "");
     } else {
         if existing.as_deref() != Some(original.as_str()) {
             changes.insert(0, "rebuilt from the oh-my-zsh template");
@@ -247,7 +239,7 @@ fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
         } else {
             Status::Updated
         };
-        ctx.out.record("zshrc", status, "", &reason);
+        ctx.record("zshrc", status, "", &reason);
     }
     ctx.add_omz_plugins(&path, &["git"])
 }
@@ -289,35 +281,37 @@ fn set_theme(text: &mut String) -> bool {
 }
 
 fn nerd_font(ctx: &mut Context) -> Result<()> {
-    if ctx.platform.is_wsl {
-        ctx.out.info("WSL: the terminal runs on Windows, which renders the font; the Windows prompt step installs it there.");
+    if ctx.platform().is_wsl() {
+        ctx.info("WSL: the terminal runs on Windows, which renders the font; the Windows prompt step installs it there.");
         return Ok(());
     }
-    let Some(list) = ctx.programs.capture("fc-list", &[":", "family"]) else {
-        ctx.out
-            .info("fontconfig (fc-list) not found; skipping the font check (headless system?).");
+    let Some(list) = ctx.capture("fc-list", &[":", "family"]) else {
+        ctx.info("fontconfig (fc-list) not found; skipping the font check (headless system?).");
         return Ok(());
     };
-    if let Some(family) = list.stdout.lines().find(|line| line.contains("Nerd Font")) {
+    if let Some(family) = list
+        .stdout()
+        .lines()
+        .find(|line| line.contains("Nerd Font"))
+    {
         let family = family
             .split(',')
             .next()
             .unwrap_or(family)
             .trim()
             .to_string();
-        ctx.out.ok(&format!("a Nerd Font is installed ({family})"));
-        ctx.out.record("Nerd Font", Status::UpToDate, "", &family);
+        ctx.ok(&format!("a Nerd Font is installed ({family})"));
+        ctx.record("Nerd Font", Status::UpToDate, "", &family);
         return Ok(());
     }
 
-    let target = ctx.platform.home.join(".local/share/fonts/MesloNerdFont");
+    let target = ctx.home().join(".local/share/fonts/MesloNerdFont");
     if ctx.dry_run() {
-        ctx.out.act(&format!(
+        ctx.act(&format!(
             "would install Meslo Nerd Font into {}",
             target.display()
         ));
-        ctx.out
-            .record("Nerd Font", Status::WouldInstall, "", "Meslo");
+        ctx.record("Nerd Font", Status::WouldInstall, "", "Meslo");
         return Ok(());
     }
     let tag = ctx.github_latest_tag("ryanoasis/nerd-fonts")?;
@@ -329,14 +323,12 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
         let file = name.rsplit('/').next().unwrap_or(name);
         file.ends_with(".ttf").then(|| PathBuf::from(file))
     })?;
-    ctx.programs.capture("fc-cache", &["-f"]);
-    ctx.out.ok(&format!(
+    ctx.capture("fc-cache", &["-f"]);
+    ctx.ok(&format!(
         "installed {count} Meslo Nerd Font files into {}",
         target.display()
     ));
-    ctx.out
-        .info("select \"MesloLGS Nerd Font\" (or any Nerd Font) in your terminal's settings");
-    ctx.out
-        .record("Nerd Font", Status::Installed, &tag, "Meslo");
+    ctx.info("select \"MesloLGS Nerd Font\" (or any Nerd Font) in your terminal's settings");
+    ctx.record("Nerd Font", Status::Installed, &tag, "Meslo");
     Ok(())
 }

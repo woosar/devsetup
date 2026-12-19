@@ -35,7 +35,7 @@ impl Step {
         }
     }
 
-    /// Does the step's work and records its outcomes through `ctx.out.record`. The runner
+    /// Does the step's work and records its outcomes through `ctx.record`. The runner
     /// records an `Err` as a failure of the whole step, and the run continues.
     pub fn run(self, ctx: &mut Context) -> Result<()> {
         match self {
@@ -83,8 +83,8 @@ impl Step {
     #[must_use]
     pub fn wanted(self, args: &CliArgs) -> bool {
         match self {
-            Self::SystemUpgrade => args.system_upgrade,
-            Self::Theme | Self::ShellEnv => !args.no_config,
+            Self::SystemUpgrade => args.upgrades_system(),
+            Self::Theme | Self::ShellEnv => args.manages_config_files(),
             Self::Git
             | Self::BuildTools
             | Self::Zsh

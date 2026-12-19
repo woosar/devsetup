@@ -74,8 +74,11 @@ pub fn record_header() -> Line<'static> {
 
 pub fn record_row(record: &Record) -> Line<'static> {
     Line::from(vec![
-        Span::raw(cell(&record.tool, TOOL_WIDTH)),
-        Span::styled(cell(record.status.label(), STATUS_WIDTH), fg(record.tone())),
+        Span::raw(cell(record.tool(), TOOL_WIDTH)),
+        Span::styled(
+            cell(record.status().label(), STATUS_WIDTH),
+            fg(record.tone()),
+        ),
         Span::raw(cell(record.shown_version(), VERSION_WIDTH)),
         Span::styled(record.note().to_string(), dim()),
     ])

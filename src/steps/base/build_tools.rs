@@ -6,10 +6,9 @@ use serde_json::Value;
 use crate::context::Context;
 use crate::output::Status;
 use crate::packages::PackageManager;
-use crate::programs::Programs;
 
 pub fn label(ctx: &Context) -> String {
-    match ctx.packages.manager() {
+    match ctx.package_manager() {
         PackageManager::Apt => "Build essentials (build-essential)".into(),
         PackageManager::Pacman => "Build essentials (base-devel)".into(),
         PackageManager::Winget => "Build essentials (MSVC Build Tools, C++ workload)".into(),
@@ -28,7 +27,7 @@ const BUILD_TOOLS_PRODUCT: &str = "Microsoft.VisualStudio.Product.BuildTools";
 /// `build-essential` (apt) / `base-devel` (pacman), and on Windows the MSVC Build Tools
 /// with the C++ workload and a Windows SDK.
 pub fn run(ctx: &mut Context) -> Result<()> {
-    if ctx.platform.is_windows() {
+    if ctx.platform().is_windows() {
         run_windows(ctx)
     } else {
         run_linux(ctx)
@@ -38,67 +37,59 @@ pub fn run(ctx: &mut Context) -> Result<()> {
 /// Installs the meta package. Its contents (gcc, make, binutils) are ordinary system
 /// packages, so the system upgrade keeps them current.
 fn run_linux(ctx: &mut Context) -> Result<()> {
-    let manager = ctx.packages.manager();
+    let manager = ctx.package_manager();
     let package = match manager {
         PackageManager::Apt => "build-essential",
         PackageManager::Pacman => "base-devel",
         PackageManager::Winget => bail!("not a Linux package manager"),
     };
-    ctx.out
-        .phase(&format!("A) Checking whether {package} is installed"));
-    if ctx.packages.is_installed(&ctx.programs, package) {
-        let gcc = gcc_version(&ctx.programs);
-        ctx.out.ok(&format!("{package} installed (gcc {gcc})."));
-        ctx.out.info(&format!(
+    ctx.phase(&format!("A) Checking whether {package} is installed"));
+    if ctx.is_package_installed(package) {
+        let gcc = gcc_version(ctx);
+        ctx.ok(&format!("{package} installed (gcc {gcc})."));
+        ctx.info(&format!(
             "gcc, make and binutils are updated with the system: {}",
             manager.upgrade_hint()
         ));
-        ctx.out.record("Build", Status::UpToDate, &gcc, package);
+        ctx.record("Build", Status::UpToDate, &gcc, package);
         return Ok(());
     }
-    ctx.out.info(&format!("{package} is not installed."));
-    ctx.out
-        .phase(&format!("B) Installing {package} via {}", manager.name()));
+    ctx.info(&format!("{package} is not installed."));
+    ctx.phase(&format!("B) Installing {package} via {}", manager.name()));
     if ctx.dry_run() {
-        ctx.out
-            .act(&format!("would install {package} via {}", manager.name()));
-        ctx.out.record("Build", Status::WouldInstall, "", package);
+        ctx.act(&format!("would install {package} via {}", manager.name()));
+        ctx.record("Build", Status::WouldInstall, "", package);
         return Ok(());
     }
     ctx.ensure_package_lists()?;
-    ctx.packages.install(&ctx.programs, package, &ctx.out)?;
-    ctx.programs.refresh_path(&ctx.platform);
-    let gcc = gcc_version(&ctx.programs);
-    ctx.out.ok(&format!("{package} installed (gcc {gcc})."));
-    ctx.out.record("Build", Status::Installed, &gcc, package);
+    ctx.install_package(package)?;
+    ctx.refresh_path();
+    let gcc = gcc_version(ctx);
+    ctx.ok(&format!("{package} installed (gcc {gcc})."));
+    ctx.record("Build", Status::Installed, &gcc, package);
     Ok(())
 }
 
-fn gcc_version(programs: &Programs) -> String {
-    programs
-        .tool_version("gcc", &["--version"])
+fn gcc_version(ctx: &Context) -> String {
+    ctx.tool_version("gcc", &["--version"])
         .map_or_else(|| "unknown".into(), |version| version.to_string())
 }
 
 fn run_windows(ctx: &mut Context) -> Result<()> {
-    ctx.out
-        .phase("A) Checking for the MSVC C++ build tools (vswhere)");
-    if let Some(instance) = vswhere(&ctx.programs, &["-requires", VC_COMPONENT])
+    ctx.phase("A) Checking for the MSVC C++ build tools (vswhere)");
+    if let Some(instance) = vswhere(ctx, &["-requires", VC_COMPONENT])
         .into_iter()
         .next()
     {
         let name = instance.display_name();
         let version = instance.version();
-        ctx.out.ok(&format!(
+        ctx.ok(&format!(
             "{name} {version} has the C++ build tools ({}).",
             instance.path()
         ));
-        if !(instance.product() == BUILD_TOOLS_PRODUCT
-            && ctx.packages.is_installed(&ctx.programs, WINGET_ID))
-        {
-            ctx.out
-                .info("Not winget-managed; the Visual Studio Installer keeps it updated.");
-            ctx.out.record("Build", Status::UpToDate, &version, &name);
+        if !(instance.product() == BUILD_TOOLS_PRODUCT && ctx.is_package_installed(WINGET_ID)) {
+            ctx.info("Not winget-managed; the Visual Studio Installer keeps it updated.");
+            ctx.record("Build", Status::UpToDate, &version, &name);
             return Ok(());
         }
         return update_build_tools(ctx, &version);
@@ -106,20 +97,19 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
 
     // Build Tools without the C++ workload: winget would see them as installed and do
     // nothing, so the workload is added through the Visual Studio Installer instead.
-    if let Some(instance) = vswhere(&ctx.programs, &["-products", BUILD_TOOLS_PRODUCT])
+    if let Some(instance) = vswhere(ctx, &["-products", BUILD_TOOLS_PRODUCT])
         .into_iter()
         .next()
     {
         let path = instance.path();
-        ctx.out.info(&format!(
+        ctx.info(&format!(
             "{} is installed at {path} but lacks the C++ workload.",
             instance.display_name()
         ));
-        ctx.out
-            .phase("B) Adding the C++ workload (Visual Studio Installer)");
+        ctx.phase("B) Adding the C++ workload (Visual Studio Installer)");
         if ctx.dry_run() {
-            ctx.out.act(&format!("would add {VC_WORKLOAD} to {path}"));
-            ctx.out.record(
+            ctx.act(&format!("would add {VC_WORKLOAD} to {path}"));
+            ctx.record(
                 "Build",
                 Status::WouldInstall,
                 &instance.version(),
@@ -127,10 +117,9 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
             );
             return Ok(());
         }
-        let setup = installer_dir().join("setup.exe");
+        let setup = installer_dir(ctx).join("setup.exe");
         let setup = setup.to_string_lossy();
-        let run = ctx.programs.run_logged(
-            &ctx.out,
+        let run = ctx.run_logged(
             &setup,
             &[
                 "modify",
@@ -143,27 +132,23 @@ fn run_windows(ctx: &mut Context) -> Result<()> {
                 "--norestart",
             ],
         )?;
-        finish_install(ctx, run.code)?;
+        finish_install(ctx, run.code())?;
         return Ok(());
     }
 
-    ctx.out
-        .info("No Visual Studio with the C++ build tools was found.");
-    ctx.out
-        .phase("B) Installing Visual Studio Build Tools via winget (C++ workload)");
+    ctx.info("No Visual Studio with the C++ build tools was found.");
+    ctx.phase("B) Installing Visual Studio Build Tools via winget (C++ workload)");
     let installer_args =
         format!("--wait --passive --norestart --add {VC_WORKLOAD} --includeRecommended");
     if ctx.dry_run() {
-        ctx.out.act(&format!(
+        ctx.act(&format!(
             "would run: winget install --id {WINGET_ID} --override \"{installer_args}\""
         ));
-        ctx.out.record("Build", Status::WouldInstall, "", "");
+        ctx.record("Build", Status::WouldInstall, "", "");
         return Ok(());
     }
-    ctx.out
-        .info("This downloads a few GB and asks for administrator rights once.");
-    ctx.packages
-        .install_with_override(&ctx.programs, WINGET_ID, &installer_args, &ctx.out)?;
+    ctx.info("This downloads a few GB and asks for administrator rights once.");
+    ctx.install_package_with(WINGET_ID, &installer_args)?;
     finish_install(ctx, 0)
 }
 
@@ -173,7 +158,7 @@ fn finish_install(ctx: &mut Context, code: i32) -> Result<()> {
     if code != 0 && code != REBOOT_REQUIRED {
         bail!("the Visual Studio Installer exited with code {code}");
     }
-    let Some(instance) = vswhere(&ctx.programs, &["-requires", VC_COMPONENT])
+    let Some(instance) = vswhere(ctx, &["-requires", VC_COMPONENT])
         .into_iter()
         .next()
     else {
@@ -185,42 +170,34 @@ fn finish_install(ctx: &mut Context, code: i32) -> Result<()> {
     } else {
         ""
     };
-    ctx.out
-        .ok(&format!("{} {version} installed.", instance.display_name()));
+    ctx.ok(&format!("{} {version} installed.", instance.display_name()));
     if !note.is_empty() {
-        ctx.out.warn("Reboot Windows to finish the install.");
+        ctx.warn("Reboot Windows to finish the install.");
     }
-    ctx.out.record("Build", Status::Installed, &version, note);
+    ctx.record("Build", Status::Installed, &version, note);
     Ok(())
 }
 
 fn update_build_tools(ctx: &mut Context, current: &str) -> Result<()> {
-    if ctx.args.skip_updates {
-        ctx.out.skip("Update check suppressed by --skip-updates.");
-        ctx.out.record("Build", Status::Skipped, current, "");
+    if ctx.args().skips_updates() {
+        ctx.skip("Update check suppressed by --skip-updates.");
+        ctx.record("Build", Status::Skipped, current, "");
         return Ok(());
     }
-    ctx.out.phase("B) Checking for a newer Build Tools release");
-    if !ctx
-        .packages
-        .upgrade_available(&ctx.programs, WINGET_ID, &ctx.out)
-    {
-        ctx.out
-            .ok(&format!("Build Tools are up to date ({current})."));
-        ctx.out.record("Build", Status::UpToDate, current, "");
+    ctx.phase("B) Checking for a newer Build Tools release");
+    if !ctx.has_package_upgrade(WINGET_ID) {
+        ctx.ok(&format!("Build Tools are up to date ({current})."));
+        ctx.record("Build", Status::UpToDate, current, "");
         return Ok(());
     }
     let latest = ctx
-        .packages
-        .available_version(&ctx.programs, WINGET_ID)
+        .available_package_version(WINGET_ID)
         .unwrap_or_else(|| "newer version".into());
-    ctx.out
-        .info(&format!("Update available: {current} -> {latest}"));
-    ctx.out.phase("C) Updating Build Tools");
+    ctx.info(&format!("Update available: {current} -> {latest}"));
+    ctx.phase("C) Updating Build Tools");
     if ctx.dry_run() {
-        ctx.out
-            .act(&format!("would run: winget upgrade --id {WINGET_ID}"));
-        ctx.out.record(
+        ctx.act(&format!("would run: winget upgrade --id {WINGET_ID}"));
+        ctx.record(
             "Build",
             Status::WouldUpdate,
             current,
@@ -228,22 +205,20 @@ fn update_build_tools(ctx: &mut Context, current: &str) -> Result<()> {
         );
         return Ok(());
     }
-    ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?;
-    let new = vswhere(&ctx.programs, &["-requires", VC_COMPONENT])
+    ctx.upgrade_package(WINGET_ID)?;
+    let new = vswhere(ctx, &["-requires", VC_COMPONENT])
         .into_iter()
         .next()
         .map(|instance| instance.version())
         .unwrap_or(latest);
-    ctx.out
-        .ok(&format!("Build Tools updated: {current} -> {new}"));
-    ctx.out
-        .record("Build", Status::Updated, &new, &format!("was {current}"));
+    ctx.ok(&format!("Build Tools updated: {current} -> {new}"));
+    ctx.record("Build", Status::Updated, &new, &format!("was {current}"));
     Ok(())
 }
 
-fn installer_dir() -> PathBuf {
-    std::env::var_os("ProgramFiles(x86)")
-        .map(PathBuf::from)
+fn installer_dir(ctx: &Context) -> PathBuf {
+    ctx.env()
+        .program_files_x86()
         .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"))
         .join("Microsoft Visual Studio")
         .join("Installer")
@@ -251,20 +226,20 @@ fn installer_dir() -> PathBuf {
 
 /// Visual Studio instances (full IDE editions and Build Tools) matching `filter`, newest
 /// first. vswhere ships with the Visual Studio Installer, so no installer means none.
-fn vswhere(programs: &Programs, filter: &[&str]) -> Vec<VsInstance> {
-    let vswhere = installer_dir().join("vswhere.exe");
+fn vswhere(ctx: &Context, filter: &[&str]) -> Vec<VsInstance> {
+    let vswhere = installer_dir(ctx).join("vswhere.exe");
     let mut args = vec!["-latest", "-format", "json", "-utf8"];
     if !filter.contains(&"-products") {
         args.extend(["-products", "*"]);
     }
     args.extend_from_slice(filter);
-    let Some(run) = programs
+    let Some(run) = ctx
         .capture(&vswhere.to_string_lossy(), &args)
         .filter(|run| run.success())
     else {
         return Vec::new();
     };
-    match serde_json::from_str::<Value>(&run.stdout) {
+    match serde_json::from_str::<Value>(run.stdout()) {
         Ok(Value::Array(instances)) => instances.into_iter().map(VsInstance).collect(),
         _ => Vec::new(),
     }

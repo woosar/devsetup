@@ -20,7 +20,7 @@ impl Context {
             .map(|(index, _)| index)
             .collect();
         let [index] = plugin_lines[..] else {
-            self.out.warn(&format!(
+            self.warn(&format!(
                 "no single plugins=(...) line in {}; add by hand: {}",
                 zshrc.display(),
                 plugins.join(" ")
@@ -33,7 +33,7 @@ impl Context {
             .strip_prefix("plugins=(")
             .and_then(|rest| rest.strip_suffix(')'))
         else {
-            self.out.warn(&format!(
+            self.warn(&format!(
                 "plugins=(...) in {} spans several lines; add by hand: {}",
                 zshrc.display(),
                 plugins.join(" ")
@@ -47,7 +47,7 @@ impl Context {
             .filter(|plugin| !current.contains(plugin))
             .collect();
         if missing.is_empty() {
-            self.out.ok(&format!(
+            self.ok(&format!(
                 "oh-my-zsh plugins already enabled: {}",
                 plugins.join(" ")
             ));

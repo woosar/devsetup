@@ -1,4 +1,4 @@
-use crate::system::{LinuxFamily, Platform};
+use crate::system::{LinuxFamily, Os, Platform};
 
 /// The system package manager. Package names are passed per call, since they differ
 /// between managers (`Git.Git` vs `git`).
@@ -10,14 +10,22 @@ pub enum PackageManager {
 }
 
 impl PackageManager {
+    #[must_use]
     pub fn for_platform(platform: &Platform) -> Self {
-        match platform.linux_family {
-            None => Self::Winget,
-            Some(LinuxFamily::Debian) => Self::Apt,
-            Some(LinuxFamily::Arch) => Self::Pacman,
+        match platform.os() {
+            Os::Windows => Self::Winget,
+            Os::Linux {
+                family: LinuxFamily::Debian,
+                ..
+            } => Self::Apt,
+            Os::Linux {
+                family: LinuxFamily::Arch,
+                ..
+            } => Self::Pacman,
         }
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Winget => "winget",
@@ -27,6 +35,7 @@ impl PackageManager {
     }
 
     /// The command that brings system packages up to date, for advice in messages.
+    #[must_use]
     pub fn upgrade_hint(self) -> &'static str {
         match self {
             Self::Winget => "winget upgrade --all",

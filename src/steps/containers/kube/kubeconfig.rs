@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 
 use crate::context::Context;
+use crate::options::OptionalPart;
 use crate::output::Status;
 use crate::system;
 
@@ -116,19 +117,17 @@ contexts:
 "#;
 
 pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
-    let kube = ctx.platform.home.join(".kube");
+    let kube = ctx.home().join(".kube");
     let config_d = kube.join("config.d");
     let config = kube.join("config");
     let mut created = Vec::new();
 
     if ctx.dry_run() {
         if !config_d.is_dir() {
-            ctx.out
-                .act(&format!("would create {} (mode 700)", config_d.display()));
+            ctx.act(&format!("would create {} (mode 700)", config_d.display()));
         }
         if !config.is_file() {
-            ctx.out
-                .act(&format!("would create an empty {}", config.display()));
+            ctx.act(&format!("would create an empty {}", config.display()));
         }
     } else {
         fs::create_dir_all(&config_d)
@@ -151,9 +150,8 @@ pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
         created.push("EXAMPLE.yaml.template".into());
     }
 
-    if ctx.args.no_kube_scaffold {
-        ctx.out
-            .skip("scaffold contexts skipped by --no-kube-scaffold");
+    if !ctx.args().includes(OptionalPart::KubeScaffold) {
+        ctx.skip("scaffold contexts skipped by --no-kube-scaffold");
     } else {
         // .invalid is a reserved TLD (RFC 2606): guaranteed never to resolve.
         for (name, host, namespace) in [
@@ -166,7 +164,7 @@ pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
                 .replace("{host}", host)
                 .replace("{namespace}", namespace)
                 .replace("{file}", &file.display().to_string())
-                .replace("{home}", &ctx.platform.home.display().to_string());
+                .replace("{home}", &ctx.home().display().to_string());
             if write_generated(ctx, &file, &content, SCAFFOLD_MARKER)? {
                 created.push(format!("{name}.yaml"));
             }
@@ -174,8 +172,8 @@ pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
     }
 
     if created.is_empty() {
-        ctx.out.ok("kubeconfig layout in place");
-        ctx.out.record(
+        ctx.ok("kubeconfig layout in place");
+        ctx.record(
             "kubeconfig",
             Status::UpToDate,
             "",
@@ -187,9 +185,8 @@ pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
         } else {
             Status::Installed
         };
-        ctx.out.ok(&format!("kubeconfig: {}", created.join(", ")));
-        ctx.out
-            .record("kubeconfig", status, "", &created.join(", "));
+        ctx.ok(&format!("kubeconfig: {}", created.join(", ")));
+        ctx.record("kubeconfig", status, "", &created.join(", "));
     }
     Ok(())
 }
@@ -199,18 +196,18 @@ pub fn kubeconfig(ctx: &mut Context) -> Result<()> {
 fn write_generated(ctx: &Context, path: &Path, content: &str, marker: &str) -> Result<bool> {
     if let Ok(existing) = fs::read_to_string(path) {
         if !existing.contains(marker) {
-            ctx.out.ok(&format!(
+            ctx.ok(&format!(
                 "{} has been filled in — leaving it untouched",
                 path.display()
             ));
             return Ok(false);
         }
-        if !ctx.args.force || existing == content {
+        if !ctx.args().forces_downloads() || existing == content {
             return Ok(false);
         }
     }
     if ctx.dry_run() {
-        ctx.out.act(&format!("would write {}", path.display()));
+        ctx.act(&format!("would write {}", path.display()));
         return Ok(true);
     }
     if let Some(parent) = path.parent() {

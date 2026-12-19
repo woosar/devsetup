@@ -1,246 +1,297 @@
-use std::path::PathBuf;
+// Below this file, so that it can build a `CliArgs` from private fields.
+mod command_line;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, anyhow};
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser};
 
-use crate::options::{PrereleaseSteps, palette};
-use crate::step::{Step, UnknownStep};
+use crate::options::cli_args::command_line::CommandLine;
+use crate::options::modes::{
+    Action, ConfigFiles, Downloads, LogTarget, OptionalPart, RunMode, SystemUpgrade, Updates,
+};
+use crate::options::palette::{self, Palette};
+use crate::options::steps::{PrereleaseSteps, StepSelection, Track};
+use crate::options::versions::{DotNetChannel, NodeRequest};
+use crate::step::Step;
+use crate::system::{Environment, Version};
 
-const USAGE: &str = "\
-usage: devsetup [options]
-
-Installs, updates and configures the development toolchain for this machine.
-Detects Windows, Ubuntu/Debian (incl. WSL) and Arch/Omarchy and runs the steps that
-apply there. Every step is idempotent: re-running only changes what is missing or outdated.
-
-Without options, in a terminal, it opens an interactive screen: it checks what each step
-would do, lets you pick steps and options, runs them live and shows the summary.
-
-Windows gets the Windows tools, plus WSL, Podman and Podman Desktop installed but nothing
-started: no distro, no podman machine. For the Linux setup inside WSL, run the Linux build
-of devsetup there.
-
-options:
-  --plain                    plain text output even without other options
-  --list                     show the steps for this platform and exit
-  --only <a,b,...>           run only these steps (see --list)
-  --skip <a,b,...>           run everything except these steps
-  --dry-run                  report what would happen, change nothing
-  --skip-updates             install what is missing, leave installed tools alone
-  --no-config, --tools-only  only install and upgrade tools; leave every config file,
-                             shell rc and the login shell untouched
-  --force                    reinstall downloaded tools and regenerate files even when
-                             they are already current
-  --system-upgrade           Linux: run a full 'apt upgrade' / 'pacman -Syu' first
-  --prerelease <a,b,...|all> follow release candidates / previews instead of the latest
-                             stable release for these steps (--list marks which offer one)
-
-  --node-version <v>         'latest' (default), 'lts' or an exact version like 22.14.0
-  --dotnet-channel <major>   .NET SDK major version to keep current, or 'latest' for the
-                             newest one (default; a preview major with --prerelease dotnet)
-  --min-protoc <version>     fail the protobuf step below this protoc (default 33.0)
-  --no-aspire                skip the Aspire CLI and templates
-  --no-corepack              skip corepack and pnpm
-  --no-chsh                  Linux: do not make zsh the login shell
-  --no-kube-scaffold         Linux: do not create the two offline test contexts
-  --theme <name>             colour theme: osaka-jade, tokyo-night, catppuccin, gruvbox,
-                             nord or rose-pine (default: the last one applied, else
-                             osaka-jade). Written to ~/.config/devsetup/theme.ps1 / theme.sh,
-                             which PowerShell / zsh / bash load; `theme <name>` in those
-                             shells switches it
-
-  --log-dir <dir>            where the full run log (transcript) goes
-                             (default ~/dev_install_logs)
-  --no-log                   do not write a run log
-  -h, --help                 show this help
-
-Configs are baked into this binary (p10k, oh-my-posh theme, PowerShell profile) and are
-enforced on every run: a file that differs is backed up and replaced, and ~/.zshrc and
-~/.bashrc are patched to load them. Use --no-config on machines where you only want upgrades.
-
-Linux: run as your normal user, not with sudo. Steps that need root (system packages,
-chsh) call sudo themselves; everything else installs into your home directory.
-
-exit codes: 0 = success, 1 = a step failed, 2 = prerequisites missing";
-
-#[derive(Debug)]
+/// What one start of devsetup should do, read from the command line once.
+#[derive(Debug, Clone)]
 pub struct CliArgs {
-    pub list: bool,
-    pub only: Vec<Step>,
-    pub skip: Vec<Step>,
-    pub dry_run: bool,
-    pub skip_updates: bool,
-    pub force: bool,
-    /// Tools only: no config files, rc edits or login-shell change.
-    pub no_config: bool,
-    pub system_upgrade: bool,
-    pub prerelease: PrereleaseSteps,
-    pub node_version: String,
-    pub dotnet_channel: String,
-    pub min_protoc: String,
-    pub no_aspire: bool,
-    pub no_corepack: bool,
-    pub no_chsh: bool,
-    pub no_kube_scaffold: bool,
-    /// Slug of the `--theme` given (see `palette::PALETTES`), validated by `parse`; `None`
-    /// keeps the last applied theme.
-    pub theme: Option<String>,
-    /// `None` means "use the default directory".
-    pub log_dir: Option<PathBuf>,
-    pub no_log: bool,
+    action: Action,
+    selection: StepSelection,
+    mode: RunMode,
+    updates: Updates,
+    downloads: Downloads,
+    config_files: ConfigFiles,
+    system_upgrade: SystemUpgrade,
+    prerelease: PrereleaseSteps,
+    node: NodeRequest,
+    dotnet: DotNetChannel,
+    min_protoc: Version,
+    left_out: Vec<OptionalPart>,
+    /// `None` keeps the last applied theme.
+    theme: Option<&'static Palette>,
+    log: LogTarget,
 }
 
 impl CliArgs {
-    pub fn usage() -> &'static str {
-        USAGE
+    /// The help text.
+    #[must_use]
+    pub fn usage() -> String {
+        CommandLine::command().render_help().to_string()
     }
 
     /// Returns `None` when help was requested.
     pub fn parse(args: Vec<String>) -> Result<Option<Self>> {
-        let mut parsed = Self {
-            list: false,
-            only: Vec::new(),
-            skip: Vec::new(),
-            dry_run: false,
-            skip_updates: false,
-            force: false,
-            no_config: false,
-            system_upgrade: false,
-            prerelease: PrereleaseSteps::default(),
-            node_version: "latest".into(),
-            dotnet_channel: "latest".into(),
-            min_protoc: "33.0".into(),
-            no_aspire: false,
-            no_corepack: false,
-            no_chsh: false,
-            no_kube_scaffold: false,
-            theme: None,
-            log_dir: None,
-            no_log: false,
-        };
-
-        let mut args = args.into_iter();
-        while let Some(arg) = args.next() {
-            let mut value = |name: &str| {
-                args.next()
-                    .with_context(|| format!("{name} needs a value\n\n{USAGE}"))
-            };
-            match arg.as_str() {
-                "-h" | "--help" => return Ok(None),
-                "--list" => parsed.list = true,
-                "--only" => parsed.only = parse_steps(&value("--only")?)?,
-                "--skip" => parsed.skip = parse_steps(&value("--skip")?)?,
-                "--dry-run" => parsed.dry_run = true,
-                "--skip-updates" => parsed.skip_updates = true,
-                "--force" => parsed.force = true,
-                "--no-config" | "--tools-only" => parsed.no_config = true,
-                "--system-upgrade" => parsed.system_upgrade = true,
-                "--prerelease" => {
-                    parsed.prerelease =
-                        PrereleaseSteps::from_ids(&split_list(&value("--prerelease")?))?
-                }
-                "--node-version" => parsed.node_version = value("--node-version")?,
-                "--dotnet-channel" => parsed.dotnet_channel = value("--dotnet-channel")?,
-                "--min-protoc" => parsed.min_protoc = value("--min-protoc")?,
-                "--no-aspire" => parsed.no_aspire = true,
-                "--no-corepack" => parsed.no_corepack = true,
-                "--no-chsh" => parsed.no_chsh = true,
-                "--no-kube-scaffold" => parsed.no_kube_scaffold = true,
-                "--theme" => {
-                    let name = value("--theme")?;
-                    let found = palette::find(&name).with_context(|| {
-                        format!(
-                            "unknown theme '{name}'; choose one of: {}",
-                            palette::SLUGS.join(", ")
-                        )
-                    })?;
-                    parsed.theme = Some(found.slug.into());
-                }
-                "--log-dir" => parsed.log_dir = Some(PathBuf::from(value("--log-dir")?)),
-                "--no-log" => parsed.no_log = true,
-                other => bail!("unknown option '{other}'\n\n{USAGE}"),
-            }
+        match CommandLine::try_parse_from(args) {
+            Ok(line) => Ok(Some(line.try_into()?)),
+            Err(err) if err.kind() == ErrorKind::DisplayHelp => Ok(None),
+            Err(err) => Err(anyhow!(first_paragraph(&err.to_string()))),
         }
-        if !parsed.only.is_empty() && !parsed.skip.is_empty() {
-            bail!("--only and --skip cannot be combined");
-        }
-        Ok(Some(parsed))
     }
 
-    /// Whether the step was selected by `--only` / `--skip`.
-    pub fn selects(&self, step: Step) -> bool {
-        if !self.only.is_empty() {
-            return self.only.contains(&step);
-        }
-        !self.skip.contains(&step)
+    #[must_use]
+    pub fn action(&self) -> Action {
+        self.action
+    }
+
+    #[must_use]
+    pub fn selection(&self) -> &StepSelection {
+        &self.selection
+    }
+
+    #[must_use]
+    pub fn is_dry_run(&self) -> bool {
+        self.mode == RunMode::DryRun
+    }
+
+    #[must_use]
+    pub fn skips_updates(&self) -> bool {
+        self.updates == Updates::Skip
+    }
+
+    /// Whether downloaded tools and generated files are replaced even if they are current.
+    #[must_use]
+    pub fn forces_downloads(&self) -> bool {
+        self.downloads == Downloads::Always
+    }
+
+    /// Whether config files, shell rc files and the login shell may be changed.
+    #[must_use]
+    pub fn manages_config_files(&self) -> bool {
+        self.config_files == ConfigFiles::Managed
+    }
+
+    #[must_use]
+    pub fn upgrades_system(&self) -> bool {
+        self.system_upgrade == SystemUpgrade::First
+    }
+
+    #[must_use]
+    pub fn includes(&self, part: OptionalPart) -> bool {
+        !self.left_out.contains(&part)
+    }
+
+    #[must_use]
+    pub fn prerelease(&self) -> &PrereleaseSteps {
+        &self.prerelease
+    }
+
+    /// Which releases the step follows.
+    #[must_use]
+    pub fn track(&self, step: Step) -> Track {
+        self.prerelease.track(step)
+    }
+
+    #[must_use]
+    pub fn node(&self) -> &NodeRequest {
+        &self.node
+    }
+
+    #[must_use]
+    pub fn dotnet(&self) -> DotNetChannel {
+        self.dotnet
+    }
+
+    #[must_use]
+    pub fn min_protoc(&self) -> &Version {
+        &self.min_protoc
+    }
+
+    #[must_use]
+    pub fn log(&self) -> &LogTarget {
+        &self.log
     }
 
     /// The theme `--theme` picked, else the last applied one, else Osaka Jade.
-    pub fn palette(&self) -> &'static palette::Palette {
+    #[must_use]
+    pub fn palette(&self, env: &Environment) -> &'static Palette {
         self.theme
-            .as_deref()
-            .and_then(palette::find)
-            .or_else(palette::saved)
+            .or_else(|| palette::saved(env))
             .unwrap_or(&palette::OSAKA_JADE)
     }
-
-    /// Whether the step follows prereleases (`--prerelease`).
-    pub fn prerelease(&self, step: Step) -> bool {
-        self.prerelease.includes(step)
-    }
 }
 
-fn parse_steps(value: &str) -> Result<Vec<Step>, UnknownStep> {
-    split_list(value).iter().map(|id| id.parse()).collect()
-}
-
-fn split_list(value: &str) -> Vec<String> {
-    value
-        .split(',')
-        .map(|part| part.trim().to_lowercase())
-        .filter(|part| !part.is_empty())
-        .collect()
+/// clap's message without its `error:` and the hints after it, so that it fits into a line of
+/// the interactive screen.
+#[must_use]
+fn first_paragraph(message: &str) -> String {
+    let message = message.strip_prefix("error: ").unwrap_or(message);
+    message
+        .split("\n\n")
+        .next()
+        .unwrap_or(message)
+        .trim_end()
+        .to_string()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
+
+    fn try_parse(options: &[&str]) -> Result<Option<CliArgs>> {
+        CliArgs::parse(options.iter().map(ToString::to_string).collect())
+    }
+
+    fn parse(options: &[&str]) -> CliArgs {
+        try_parse(options).unwrap().unwrap()
+    }
+
+    fn error(options: &[&str]) -> String {
+        try_parse(options).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn without_options_everything_is_at_its_default() {
+        let args = parse(&[]);
+        assert_eq!(args.action(), Action::Run);
+        assert_eq!(*args.selection(), StepSelection::All);
+        assert!(!args.is_dry_run() && !args.skips_updates() && !args.forces_downloads());
+        assert!(args.manages_config_files() && !args.upgrades_system());
+        assert!(args.includes(OptionalPart::Aspire) && args.includes(OptionalPart::Corepack));
+        assert!(args.includes(OptionalPart::LoginShell));
+        assert!(args.includes(OptionalPart::KubeScaffold));
+        assert_eq!(args.track(Step::Rust), Track::Stable);
+        assert_eq!(*args.node(), NodeRequest::Latest);
+        assert_eq!(args.dotnet(), DotNetChannel::Latest);
+        assert_eq!(args.min_protoc().as_str(), "33.0");
+        assert_eq!(*args.log(), LogTarget::DefaultDir);
+        assert_eq!(args.palette(&Environment::default()).slug(), "osaka-jade");
+    }
+
+    #[test]
+    fn every_switch_changes_its_own_setting() {
+        assert_eq!(parse(&["--list"]).action(), Action::List);
+        assert!(parse(&["--dry-run"]).is_dry_run());
+        assert!(parse(&["--skip-updates"]).skips_updates());
+        assert!(parse(&["--force"]).forces_downloads());
+        assert!(!parse(&["--no-config"]).manages_config_files());
+        assert!(!parse(&["--tools-only"]).manages_config_files());
+        assert!(parse(&["--system-upgrade"]).upgrades_system());
+        assert!(!parse(&["--no-aspire"]).includes(OptionalPart::Aspire));
+        assert!(!parse(&["--no-corepack"]).includes(OptionalPart::Corepack));
+        assert!(!parse(&["--no-chsh"]).includes(OptionalPart::LoginShell));
+        assert!(!parse(&["--no-kube-scaffold"]).includes(OptionalPart::KubeScaffold));
+        assert_eq!(
+            *parse(&["--no-log", "--log-dir", "logs"]).log(),
+            LogTarget::Off
+        );
+        assert!(try_parse(&["--plain"]).unwrap().is_some());
+    }
+
+    #[test]
+    fn values_are_read_into_their_types() {
+        let args = parse(&["--node-version", "lts", "--dotnet-channel", "10"]);
+        assert_eq!(*args.node(), NodeRequest::Lts);
+        assert_eq!(args.dotnet(), DotNetChannel::Major(10));
+        assert_eq!(parse(&["--min-protoc", "34"]).min_protoc().as_str(), "34");
+        assert_eq!(
+            *parse(&["--log-dir", "logs"]).log(),
+            LogTarget::Dir(PathBuf::from("logs"))
+        );
+    }
+
+    #[test]
+    fn the_last_of_a_repeated_option_counts() {
+        let twice = [
+            "--dry-run",
+            "--dry-run",
+            "--node-version=lts",
+            "--node-version=latest",
+        ];
+        let args = parse(&twice);
+        assert!(args.is_dry_run());
+        assert_eq!(*args.node(), NodeRequest::Latest);
+    }
 
     #[test]
     fn prerelease_takes_ids_or_all() {
-        let parse = |value: &str| {
-            CliArgs::parse(vec!["--prerelease".into(), value.into()])
-                .unwrap()
-                .unwrap()
-        };
-        let some = parse("dotnet,Rust");
-        assert!(some.prerelease(Step::DotNet) && some.prerelease(Step::Rust));
-        assert!(!some.prerelease(Step::Wsl));
-        assert!(parse("all").prerelease(Step::Wsl));
+        let some = parse(&["--prerelease", "dotnet,Rust"]);
+        assert_eq!(some.track(Step::DotNet), Track::Prerelease);
+        assert_eq!(some.track(Step::Rust), Track::Prerelease);
+        assert_eq!(some.track(Step::Wsl), Track::Stable);
+        let all = parse(&["--prerelease", "all"]);
+        assert_eq!(all.track(Step::Wsl), Track::Prerelease);
     }
 
     #[test]
     fn only_and_skip_take_step_ids() {
-        let parse = |option: &str, value: &str| CliArgs::parse(vec![option.into(), value.into()]);
-        let only = parse("--only", "git, Shell-Env").unwrap().unwrap();
-        assert_eq!(only.only, [Step::Git, Step::ShellEnv]);
-        assert!(only.selects(Step::Git) && !only.selects(Step::Uv));
-        let skip = parse("--skip", "podman").unwrap().unwrap();
-        assert!(!skip.selects(Step::Podman) && skip.selects(Step::PodmanDesktop));
+        let only = parse(&["--only", "git, Shell-Env"]);
+        assert_eq!(only.selection().named(), [Step::Git, Step::ShellEnv]);
+        assert!(only.selection().selects(Step::Git) && !only.selection().selects(Step::Uv));
+        let skip = parse(&["--skip", "podman"]);
+        assert!(!skip.selection().selects(Step::Podman));
+        assert!(skip.selection().selects(Step::PodmanDesktop));
+    }
+
+    #[test]
+    fn only_needs_a_step_and_excludes_skip() {
+        for empty in ["", " , "] {
+            assert!(error(&["--only", empty]).contains("at least one step"));
+            assert_eq!(*parse(&["--skip", empty]).selection(), StepSelection::All);
+        }
+        assert_eq!(
+            error(&["--only", "git", "--skip", "uv"]),
+            "--only and --skip cannot be combined"
+        );
     }
 
     #[test]
     fn an_unknown_step_is_an_error_in_every_option() {
         for option in ["--only", "--skip", "--prerelease"] {
-            let error = CliArgs::parse(vec![option.into(), "git,gti".into()]).unwrap_err();
-            assert!(error.to_string().starts_with("unknown step 'gti'"));
+            assert!(error(&[option, "git,gti"]).contains("unknown step 'gti'; available: system"));
         }
     }
 
     #[test]
-    fn theme_is_validated_and_normalised() {
-        let parse = |value: &str| CliArgs::parse(vec!["--theme".into(), value.into()]);
-        assert_eq!(parse("Gruvbox").unwrap().unwrap().palette().slug, "gruvbox");
-        assert!(parse("solarized").is_err());
-        assert!(CliArgs::parse(Vec::new()).unwrap().unwrap().theme.is_none());
+    fn wrong_values_are_rejected_in_one_line_with_a_hint() {
+        for (option, value, hint) in [
+            ("--node-version", "22", "'latest', 'lts'"),
+            ("--dotnet-channel", "10.0.1xx", "a major version"),
+            ("--min-protoc", "new", "not a version"),
+            ("--theme", "solarized", "choose one of: osaka-jade"),
+        ] {
+            let error = error(&[option, value]);
+            assert!(error.contains(hint) && !error.contains('\n'), "{error}");
+        }
+        assert!(error(&["--bogus"]).contains("--bogus"));
+        assert!(error(&["--only"]).contains("--only"));
+    }
+
+    #[test]
+    fn theme_ignores_capitals() {
+        let args = parse(&["--theme", "Gruvbox"]);
+        assert_eq!(args.palette(&Environment::default()).slug(), "gruvbox");
+    }
+
+    #[test]
+    fn help_is_no_run() {
+        for option in ["-h", "--help"] {
+            assert!(try_parse(&[option]).unwrap().is_none());
+        }
+        assert!(CliArgs::usage().contains("--tools-only"));
     }
 }

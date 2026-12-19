@@ -24,7 +24,7 @@ impl Context {
         apt: &[&str],
         pacman: &[&str],
     ) -> Result<()> {
-        let manager = self.packages.manager();
+        let manager = self.package_manager();
         let wanted = match manager {
             PackageManager::Apt => apt,
             PackageManager::Pacman => pacman,
@@ -33,17 +33,17 @@ impl Context {
         let missing: Vec<&str> = wanted
             .iter()
             .copied()
-            .filter(|package| !self.packages.is_installed(&self.programs, package))
+            .filter(|package| !self.is_package_installed(package))
             .collect();
         if missing.is_empty() {
             return Ok(());
         }
-        self.out.info(&format!(
+        self.info(&format!(
             "{purpose} needs system packages: {}",
             missing.join(" ")
         ));
         if self.dry_run() {
-            self.out.act(&format!(
+            self.act(&format!(
                 "would install via {}: {}",
                 manager.name(),
                 missing.join(" ")
@@ -52,18 +52,8 @@ impl Context {
         }
         self.ensure_package_lists()?;
         for package in missing {
-            self.packages.install(&self.programs, package, &self.out)?;
+            self.install_package(package)?;
         }
-        Ok(())
-    }
-
-    /// `apt-get update`, at most once per run.
-    pub fn ensure_package_lists(&mut self) -> Result<()> {
-        if self.apt_refreshed || self.packages.manager() != PackageManager::Apt {
-            return Ok(());
-        }
-        self.packages.refresh(&self.programs, &self.out)?;
-        self.apt_refreshed = true;
         Ok(())
     }
 }

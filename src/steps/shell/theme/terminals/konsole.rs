@@ -9,7 +9,7 @@ const KONSOLE_PROFILE: &str = "devsetup.profile";
 
 pub fn konsole_files(home: &Path, palette: &Palette) -> Result<Vec<(PathBuf, String)>> {
     let data = home.join(".local/share/konsole");
-    let scheme_name = palette.name.replace(' ', "");
+    let scheme_name = palette.name().replace(' ', "");
     let konsolerc = home.join(".config/konsolerc");
     let rc_text = read(&konsolerc);
     let default_profile = ini_value(&rc_text, "Desktop Entry", "DefaultProfile");
@@ -59,11 +59,11 @@ fn konsole_scheme(palette: &Palette) -> String {
         .collect();
     format!(
         "{}{}{}{}{ansi}[General]\nDescription={}\nOpacity=1\n",
-        color("Background".into(), palette.background),
-        color("BackgroundIntense".into(), palette.background),
-        color("Foreground".into(), palette.foreground),
-        color("ForegroundIntense".into(), palette.cursor),
-        palette.name
+        color("Background".into(), palette.background()),
+        color("BackgroundIntense".into(), palette.background()),
+        color("Foreground".into(), palette.foreground()),
+        color("ForegroundIntense".into(), palette.cursor()),
+        palette.name()
     )
 }
 

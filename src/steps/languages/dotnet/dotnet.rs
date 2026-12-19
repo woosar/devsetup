@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 use crate::context::Context;
+use crate::options::{OptionalPart, Track};
 use crate::step::Step;
 use crate::steps::languages::dotnet::aspire::aspire;
 use crate::steps::languages::dotnet::channel::resolve_channel;
@@ -8,14 +9,13 @@ use crate::steps::languages::dotnet::sdk_linux::sdk_linux;
 use crate::steps::languages::dotnet::sdk_windows::sdk_windows;
 
 pub fn label(ctx: &Context) -> String {
-    let track = if ctx.args.prerelease(Step::DotNet) {
-        "preview/RC"
-    } else {
-        "stable"
+    let track = match ctx.args().track(Step::DotNet) {
+        Track::Prerelease => "preview/RC",
+        Track::Stable => "stable",
     };
     format!(
         ".NET SDK {} ({track}) + Aspire tooling",
-        ctx.args.dotnet_channel
+        ctx.args().dotnet()
     )
 }
 
@@ -30,20 +30,20 @@ pub fn label(ctx: &Context) -> String {
 /// `dotnet-install.sh`, which behaves the same on every distro; a distro SDK that already
 /// provides the channel is left to the system package manager.
 pub fn run(ctx: &mut Context) -> Result<()> {
-    let prerelease = ctx.args.prerelease(Step::DotNet);
-    let channel = resolve_channel(ctx, prerelease)?;
-    ctx.out.info(&format!(
+    let track = ctx.args().track(Step::DotNet);
+    let channel = resolve_channel(ctx, track)?;
+    ctx.info(&format!(
         "Channel '{}' resolves to .NET {channel}.",
-        ctx.args.dotnet_channel
+        ctx.args().dotnet()
     ));
-    if ctx.platform.is_windows() {
+    if ctx.platform().is_windows() {
         sdk_windows(ctx, &channel)?;
     } else {
         sdk_linux(ctx, &channel)?;
     }
-    if ctx.args.no_aspire {
-        ctx.out.skip("Aspire tooling skipped by --no-aspire.");
+    if !ctx.args().includes(OptionalPart::Aspire) {
+        ctx.skip("Aspire tooling skipped by --no-aspire.");
         return Ok(());
     }
-    aspire(ctx, prerelease)
+    aspire(ctx, track)
 }

@@ -10,16 +10,15 @@ mod steps;
 mod system;
 mod tui;
 
+use crate::system::Environment;
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let env = Environment::read();
     let result = if tui::wanted(&args) {
-        tui::run(args)
+        tui::run(args, env)
     } else {
-        runner::run(
-            args.into_iter()
-                .filter(|arg| arg != tui::PLAIN_FLAG)
-                .collect(),
-        )
+        runner::run(args, &env)
     };
     match result {
         Ok(code) => std::process::exit(code),

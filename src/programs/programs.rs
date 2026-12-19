@@ -9,13 +9,14 @@ use anyhow::{Context as _, Result};
 use crate::output::{Output, Reporter};
 use crate::programs::CommandOutput;
 use crate::programs::registry::{RegistryScope, registry_env, registry_value};
-use crate::system::{Platform, Version};
+use crate::system::{Environment, Platform, Version};
 
 /// Finds and runs programs, with the search path and the environment every one of them gets.
 #[derive(Debug)]
 pub struct Programs {
     /// Logs every command, and shows what the programs print.
     output: Arc<Output>,
+    env: Environment,
     /// The PATH every child process gets and `find` searches. Kept here instead of in the
     /// process environment (`set_var` is unsafe) and refreshed after installs.
     search_path: Option<OsString>,
@@ -25,9 +26,10 @@ pub struct Programs {
 
 impl Programs {
     /// No search path of its own yet: until `refresh_path` ran, the one of the process counts.
-    pub fn new(output: Arc<Output>) -> Self {
+    pub fn new(output: Arc<Output>, env: Environment) -> Self {
         Self {
             output,
+            env,
             search_path: None,
             extra_env: Vec::new(),
         }
@@ -77,11 +79,11 @@ impl Programs {
             "    $ {program} {} -> exit {code}",
             args.join(" ")
         ));
-        Some(CommandOutput {
+        Some(CommandOutput::new(
             code,
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        })
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ))
     }
 
     /// Runs a program with stdin attached to the terminal (so sudo, chsh and installers can
@@ -155,11 +157,7 @@ impl Programs {
         let code = status.code().unwrap_or(-1);
         self.output
             .log_line(&format!("    $ {program} -> exit {code}"));
-        Ok(CommandOutput {
-            code,
-            stdout,
-            stderr,
-        })
+        Ok(CommandOutput::new(code, stdout, stderr))
     }
 
     /// Resolves a program name against the search PATH (and PATHEXT on Windows).
@@ -168,21 +166,13 @@ impl Programs {
         if candidate.components().count() > 1 {
             return candidate.is_file().then(|| candidate.to_path_buf());
         }
-        let path = self
-            .search_path
-            .clone()
-            .or_else(|| std::env::var_os("PATH"))?;
+        let path = self.search_path.as_deref().or(self.env.search_path())?;
         let extensions: Vec<String> = if cfg!(windows) {
-            let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-            pathext
-                .split(';')
-                .filter(|ext| !ext.is_empty())
-                .map(str::to_lowercase)
-                .collect()
+            self.env.program_extensions()
         } else {
             vec![String::new()]
         };
-        for dir in std::env::split_paths(&path) {
+        for dir in std::env::split_paths(path) {
             for extension in &extensions {
                 let file = dir.join(format!("{name}{extension}"));
                 if file.is_file() {
@@ -198,7 +188,7 @@ impl Programs {
     /// added on every platform because first-time installers do not register them yet.
     pub fn refresh_path(&mut self, platform: &Platform) {
         let mut entries: Vec<PathBuf> = Vec::new();
-        let home = &platform.home;
+        let home = platform.home();
         if platform.is_windows() {
             // nvm-windows registers %NVM_HOME%;%NVM_SYMLINK% unexpanded, so adopt those first.
             for name in ["NVM_HOME", "NVM_SYMLINK"] {
@@ -213,7 +203,7 @@ impl Programs {
             }
             if entries.is_empty() {
                 entries.extend(std::env::split_paths(
-                    &std::env::var_os("PATH").unwrap_or_default(),
+                    self.env.search_path().unwrap_or_default(),
                 ));
             }
             let extra = [
@@ -236,12 +226,12 @@ impl Programs {
             ];
             entries.extend(first.into_iter().filter(|dir| dir.is_dir()));
             // WSL appends the Windows PATH (/mnt/c/...); its tools must never count as Linux installs.
-            let inherited = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            let inherited = std::env::split_paths(self.env.search_path().unwrap_or_default())
                 .collect::<Vec<_>>();
             entries.extend(
                 inherited
                     .into_iter()
-                    .filter(|dir| !(platform.is_wsl && dir.starts_with("/mnt/"))),
+                    .filter(|dir| !(platform.is_wsl() && dir.starts_with("/mnt/"))),
             );
         }
 
@@ -263,7 +253,14 @@ impl Programs {
             .map(|(_, value)| value.clone())
     }
 
+    /// A variable as the programs see it.
+    fn variable(&self, name: &str) -> Option<String> {
+        self.extra_env(name)
+            .or_else(|| self.env.variable(name)?.to_str().map(str::to_string))
+    }
+
     /// Expands `%NAME%` references against the extra environment, then the process environment.
+    #[must_use]
     pub fn expand_windows_vars(&self, text: &str) -> OsString {
         let mut result = String::new();
         let mut rest = text;
@@ -273,7 +270,7 @@ impl Programs {
             match after.find('%') {
                 Some(end) => {
                     let name = &after[..end];
-                    match self.extra_env(name).or_else(|| std::env::var(name).ok()) {
+                    match self.variable(name) {
                         Some(value) => result.push_str(&value),
                         None => result.push_str(&format!("%{name}%")),
                     }
@@ -293,7 +290,7 @@ impl Programs {
         !cfg!(windows)
             && self
                 .capture("id", &["-u"])
-                .is_some_and(|run| run.stdout.trim() == "0")
+                .is_some_and(|run| run.stdout().trim() == "0")
     }
 
     /// Whether this Windows process runs elevated (`net session` needs admin rights).
@@ -327,7 +324,7 @@ impl Programs {
         let own = std::process::id().to_string();
         let mut counts: Vec<(String, usize)> = Vec::new();
         for (pid, name) in run
-            .stdout
+            .stdout()
             .lines()
             .filter_map(|line| line.trim().split_once(' '))
         {
@@ -411,7 +408,7 @@ mod tests {
         fs::write(&file, "").unwrap();
 
         let output = Arc::new(Output::new(OutputTarget::Console));
-        let mut programs = Programs::new(output);
+        let mut programs = Programs::new(output, Environment::default());
         assert_eq!(programs.find("devsetup-probe"), None);
         programs.search_path = Some(dir.path().into());
         assert_eq!(programs.find("devsetup-probe"), Some(file));

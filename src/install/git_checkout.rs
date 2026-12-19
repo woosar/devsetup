@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 
 use crate::context::Context;
 use crate::output::Status;
-use crate::programs::{CommandOutput, Programs};
+use crate::programs::CommandOutput;
 
 impl Context {
     /// Clones a git repository, or fast-forwards an existing clone to its upstream.
@@ -12,69 +12,56 @@ impl Context {
         let dir_text = dir.to_string_lossy().into_owned();
         if !dir.join(".git").exists() {
             if dir.exists() {
-                self.out.warn(&format!(
+                self.warn(&format!(
                     "{} exists but is not a git checkout — leaving it alone",
                     dir.display()
                 ));
-                self.out
-                    .record(tool, Status::Skipped, "", "not a git checkout");
+                self.record(tool, Status::Skipped, "", "not a git checkout");
                 return Ok(());
             }
             if self.dry_run() {
-                self.out
-                    .act(&format!("would run: git clone --depth=1 {url} {dir_text}"));
-                self.out.record(tool, Status::WouldInstall, "", "");
+                self.act(&format!("would run: git clone --depth=1 {url} {dir_text}"));
+                self.record(tool, Status::WouldInstall, "", "");
                 return Ok(());
             }
-            let run = self.programs.run_logged(
-                &self.out,
-                "git",
-                &["clone", "--depth=1", url, &dir_text],
-            )?;
+            let run = self.run_logged("git", &["clone", "--depth=1", url, &dir_text])?;
             if !run.success() {
-                bail!("git clone of {url} failed with exit code {}", run.code);
+                bail!("git clone of {url} failed with exit code {}", run.code());
             }
-            let head = git_head(&self.programs, dir);
-            self.out
-                .ok(&format!("{tool} cloned into {}", dir.display()));
-            self.out.record(tool, Status::Installed, &head, "");
+            let head = git_head(self, dir);
+            self.ok(&format!("{tool} cloned into {}", dir.display()));
+            self.record(tool, Status::Installed, &head, "");
             return Ok(());
         }
 
-        let head = git_head(&self.programs, dir);
-        self.out
-            .ok(&format!("{tool} found at {} ({head})", dir.display()));
-        if self.args.skip_updates {
-            self.out.record(tool, Status::Skipped, &head, "");
+        let head = git_head(self, dir);
+        self.ok(&format!("{tool} found at {} ({head})", dir.display()));
+        if self.args().skips_updates() {
+            self.record(tool, Status::Skipped, &head, "");
             return Ok(());
         }
-        let fetch = self
-            .programs
-            .capture("git", &["-C", &dir_text, "fetch", "--quiet"]);
+        let fetch = self.capture("git", &["-C", &dir_text, "fetch", "--quiet"]);
         if !fetch.as_ref().is_some_and(CommandOutput::success) {
-            self.out.warn("git fetch failed; cannot check for updates");
-            self.out
-                .record(tool, Status::Skipped, &head, "fetch failed");
+            self.warn("git fetch failed; cannot check for updates");
+            self.record(tool, Status::Skipped, &head, "fetch failed");
             return Ok(());
         }
         let behind = self
-            .programs
             .capture(
                 "git",
                 &["-C", &dir_text, "rev-list", "--count", "HEAD..@{u}"],
             )
-            .and_then(|run| run.stdout.trim().parse::<u64>().ok())
+            .and_then(|run| run.stdout().trim().parse::<u64>().ok())
             .unwrap_or(0);
         if behind == 0 {
-            self.out.ok(&format!("{tool} is up to date ({head})."));
-            self.out.record(tool, Status::UpToDate, &head, "");
+            self.ok(&format!("{tool} is up to date ({head})."));
+            self.record(tool, Status::UpToDate, &head, "");
             return Ok(());
         }
-        self.out.info(&format!("{behind} new commit(s) upstream"));
+        self.info(&format!("{behind} new commit(s) upstream"));
         if self.dry_run() {
-            self.out
-                .act(&format!("would run: git -C {dir_text} pull --ff-only"));
-            self.out.record(
+            self.act(&format!("would run: git -C {dir_text} pull --ff-only"));
+            self.record(
                 tool,
                 Status::WouldUpdate,
                 &head,
@@ -82,32 +69,24 @@ impl Context {
             );
             return Ok(());
         }
-        let pull = self.programs.run_logged(
-            &self.out,
-            "git",
-            &["-C", &dir_text, "pull", "--ff-only", "--quiet"],
-        )?;
+        let pull = self.run_logged("git", &["-C", &dir_text, "pull", "--ff-only", "--quiet"])?;
         if !pull.success() {
-            self.out
-                .warn("fast-forward failed (local changes in the checkout?); leaving it as is");
-            self.out
-                .record(tool, Status::Skipped, &head, "pull --ff-only failed");
+            self.warn("fast-forward failed (local changes in the checkout?); leaving it as is");
+            self.record(tool, Status::Skipped, &head, "pull --ff-only failed");
             return Ok(());
         }
-        let new = git_head(&self.programs, dir);
-        self.out.ok(&format!("{tool} updated: {head} -> {new}"));
-        self.out
-            .record(tool, Status::Updated, &new, &format!("was {head}"));
+        let new = git_head(self, dir);
+        self.ok(&format!("{tool} updated: {head} -> {new}"));
+        self.record(tool, Status::Updated, &new, &format!("was {head}"));
         Ok(())
     }
 }
 
-fn git_head(programs: &Programs, dir: &Path) -> String {
-    programs
-        .capture(
-            "git",
-            &["-C", &dir.to_string_lossy(), "rev-parse", "--short", "HEAD"],
-        )
-        .map(|run| run.stdout.trim().to_string())
-        .unwrap_or_default()
+fn git_head(ctx: &Context, dir: &Path) -> String {
+    ctx.capture(
+        "git",
+        &["-C", &dir.to_string_lossy(), "rev-parse", "--short", "HEAD"],
+    )
+    .map(|run| run.stdout().trim().to_string())
+    .unwrap_or_default()
 }

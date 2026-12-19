@@ -23,7 +23,7 @@ impl Context {
             suffix += 1;
         }
         fs::copy(path, &backup).with_context(|| format!("cannot back up {}", path.display()))?;
-        self.out.info(&format!(
+        self.info(&format!(
             "backed up {} -> {} ({reason})",
             path.display(),
             backup.display()
@@ -33,12 +33,11 @@ impl Context {
 
     /// With `--no-config`, announces that a config part is skipped and returns true.
     pub fn skip_config(&mut self, tool: &str, what: &str) -> bool {
-        if !self.args.no_config {
+        if self.args().manages_config_files() {
             return false;
         }
-        self.out
-            .skip(&format!("{what}: left untouched (--no-config)"));
-        self.out.record(tool, Status::Skipped, "", "--no-config");
+        self.skip(&format!("{what}: left untouched (--no-config)"));
+        self.record(tool, Status::Skipped, "", "--no-config");
         true
     }
 
@@ -52,9 +51,8 @@ impl Context {
         let existing = fs::read_to_string(path).ok();
         match existing {
             Some(current) if same_text(&current, content) => {
-                self.out.ok(&format!("{} is current", path.display()));
-                self.out
-                    .record(tool, Status::UpToDate, "", &path.display().to_string());
+                self.ok(&format!("{} is current", path.display()));
+                self.record(tool, Status::UpToDate, "", &path.display().to_string());
             }
             existing => {
                 let status = if existing.is_some() {
@@ -63,18 +61,17 @@ impl Context {
                     Status::Installed
                 };
                 if self.dry_run() {
-                    self.out.act(&format!("would write {}", path.display()));
+                    self.act(&format!("would write {}", path.display()));
                     let would = if existing.is_some() {
                         Status::WouldUpdate
                     } else {
                         Status::WouldInstall
                     };
-                    self.out
-                        .record(tool, would, "", &path.display().to_string());
+                    self.record(tool, would, "", &path.display().to_string());
                     return Ok(());
                 }
                 if existing.is_some() {
-                    self.out.info(&format!(
+                    self.info(&format!(
                         "{} differs from the bundled version; replacing it",
                         path.display()
                     ));
@@ -86,9 +83,8 @@ impl Context {
                 }
                 fs::write(path, content)
                     .with_context(|| format!("cannot write {}", path.display()))?;
-                self.out.ok(&format!("wrote {}", path.display()));
-                self.out
-                    .record(tool, status, "", &path.display().to_string());
+                self.ok(&format!("wrote {}", path.display()));
+                self.record(tool, status, "", &path.display().to_string());
             }
         }
         Ok(())
@@ -102,14 +98,12 @@ impl Context {
             return Ok(false);
         }
         if self.dry_run() {
-            self.out
-                .act(&format!("would update {} ({reason})", path.display()));
+            self.act(&format!("would update {} ({reason})", path.display()));
             return Ok(true);
         }
         self.backup_file(path, reason)?;
         fs::write(path, new).with_context(|| format!("cannot write {}", path.display()))?;
-        self.out
-            .ok(&format!("updated {} ({reason})", path.display()));
+        self.ok(&format!("updated {} ({reason})", path.display()));
         Ok(true)
     }
 }

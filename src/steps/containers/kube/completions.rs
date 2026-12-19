@@ -5,18 +5,13 @@ use anyhow::Result;
 use crate::context::Context;
 
 pub fn completions(ctx: &mut Context) -> Result<()> {
-    let zsh_dir = ctx.platform.home.join(".local/share/zsh/completions");
-    let bash_dir = ctx
-        .platform
-        .home
-        .join(".local/share/bash-completion/completions");
+    let zsh_dir = ctx.home().join(".local/share/zsh/completions");
+    let bash_dir = ctx.home().join(".local/share/bash-completion/completions");
     let tag = ctx
-        .programs
         .tool_version("kubectx", &["--version"])
         .map(|version| format!("v{version}"));
     let Some(tag) = tag else {
-        ctx.out
-            .info("kubectx not installed yet; completions follow on the next run.");
+        ctx.info("kubectx not installed yet; completions follow on the next run.");
         return Ok(());
     };
     let base = format!("https://raw.githubusercontent.com/ahmetb/kubectx/{tag}/completion");
@@ -33,7 +28,7 @@ pub fn completions(ctx: &mut Context) -> Result<()> {
 
     let mut written = Vec::new();
     for (path, url) in &fetched {
-        if path.is_file() && !ctx.args.force {
+        if path.is_file() && !ctx.args().forces_downloads() {
             continue;
         }
         if !ctx.dry_run() {
@@ -47,31 +42,28 @@ pub fn completions(ctx: &mut Context) -> Result<()> {
         );
     }
     for (path, program) in &generated {
-        if (path.is_file() && !ctx.args.force) || ctx.programs.find(program).is_none() {
+        if (path.is_file() && !ctx.args().forces_downloads()) || ctx.find(program).is_none() {
             continue;
         }
         if !ctx.dry_run() {
             let run = ctx
-                .programs
                 .capture(program, &["completion", "bash"])
                 .filter(|run| run.success());
             let Some(run) = run else {
-                ctx.out.warn(&format!("{program} completion bash failed"));
+                ctx.warn(&format!("{program} completion bash failed"));
                 continue;
             };
             fs::create_dir_all(&bash_dir)?;
-            fs::write(path, run.stdout)?;
+            fs::write(path, run.stdout())?;
         }
         written.push(format!("{program} (bash)"));
     }
     if written.is_empty() {
-        ctx.out.ok("completions present");
+        ctx.ok("completions present");
     } else if ctx.dry_run() {
-        ctx.out
-            .act(&format!("would write completions: {}", written.join(", ")));
+        ctx.act(&format!("would write completions: {}", written.join(", ")));
     } else {
-        ctx.out
-            .ok(&format!("wrote completions: {}", written.join(", ")));
+        ctx.ok(&format!("wrote completions: {}", written.join(", ")));
     }
     Ok(())
 }

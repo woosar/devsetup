@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::output::{Event, LineKind, Output, Record, Status};
 use crate::step::Step;
-use crate::system::{user_name, utc_timestamp};
+use crate::system::{Environment, utc_timestamp};
 
 /// What a run says and the per-tool result table. Every line also goes to the run log, so the
 /// log is a full transcript of the run. The output decides whether lines are printed on the
@@ -14,17 +14,20 @@ use crate::system::{user_name, utc_timestamp};
 pub struct Reporter {
     output: Arc<Output>,
     color: bool,
+    /// For the header of the run log.
+    user: String,
     results: Vec<Record>,
 }
 
 const RULE_WIDTH: usize = 74;
 
 impl Reporter {
-    pub fn new(output: Arc<Output>) -> Self {
-        let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    pub fn new(output: Arc<Output>, env: &Environment) -> Self {
+        let color = std::io::stdout().is_terminal() && !env.refuses_color();
         Self {
             output,
             color,
+            user: env.user_name().to_string(),
             results: Vec::new(),
         }
     }
@@ -42,7 +45,7 @@ impl Reporter {
             "devsetup run {} UTC\nmode: {mode}\nplatform: {platform}\nuser: {}\ncommand: {}\n\
              (times are UTC; lines starting with '$' are background queries, not shown on screen)\n",
             utc_timestamp("%Y-%m-%d %H:%M:%S"),
-            user_name(),
+            self.user,
             std::env::args().collect::<Vec<_>>().join(" "),
         );
         if let Err(err) = fs::create_dir_all(&dir)
@@ -157,12 +160,7 @@ impl Reporter {
             prefixed(" ", version),
             prefixed(" — ", detail)
         ));
-        let record = Record {
-            tool: tool.into(),
-            status,
-            version: version.into(),
-            detail: detail.into(),
-        };
+        let record = Record::new(tool, status, version, detail);
         self.output.publish(Event::Record(record.clone()));
         self.results.push(record);
     }
@@ -178,9 +176,9 @@ impl Reporter {
                 .max()
                 .unwrap_or(0)
         };
-        let tool_width = width(|row| &row.tool, "Tool");
-        let status_width = width(|row| row.status.label(), "Status");
-        let version_width = width(|row| &row.version, "Version");
+        let tool_width = width(Record::tool, "Tool");
+        let status_width = width(|row| row.status().label(), "Status");
+        let version_width = width(Record::version, "Version");
 
         self.plain("");
         self.plain(&format!(
@@ -194,17 +192,19 @@ impl Reporter {
             "-".repeat(version_width)
         ));
         for row in &self.results {
-            let status = format!("{:status_width$}", row.status.label());
-            let colored = match row.status {
+            let status = format!("{:status_width$}", row.status().label());
+            let colored = match row.status() {
                 Status::Failed => self.paint("31", &status),
                 Status::Installed | Status::Updated => self.paint("32", &status),
                 Status::WouldInstall | Status::WouldUpdate => self.paint("33", &status),
-                _ => status.clone(),
+                Status::UpToDate | Status::Skipped => status.clone(),
             };
             let line = |status: &str| {
                 format!(
                     "  {:tool_width$}  {status}  {:version_width$}  {}",
-                    row.tool, row.version, row.detail
+                    row.tool(),
+                    row.version(),
+                    row.detail()
                 )
             };
             self.emit(None, line(&colored).trim_end(), line(&status).trim_end());
@@ -213,16 +213,17 @@ impl Reporter {
         let failed = self
             .results
             .iter()
-            .filter(|row| row.status == Status::Failed)
+            .filter(|row| row.status() == Status::Failed)
             .count();
         let changed = self
             .results
             .iter()
-            .filter(|row| matches!(row.status, Status::Installed | Status::Updated))
+            .filter(|row| matches!(row.status(), Status::Installed | Status::Updated))
             .count();
         (changed, failed)
     }
 
+    #[must_use]
     fn paint(&self, code: &str, text: &str) -> String {
         if self.color {
             format!("\x1b[{code}m{text}\x1b[0m")
@@ -232,6 +233,7 @@ impl Reporter {
     }
 }
 
+#[must_use]
 fn prefixed(prefix: &str, text: &str) -> String {
     if text.is_empty() {
         String::new()
@@ -251,7 +253,10 @@ mod tests {
     #[test]
     fn events_reach_the_channel_in_order() {
         let (events, received) = mpsc::channel();
-        let mut out = Reporter::new(Arc::new(Output::new(OutputTarget::Channel(events))));
+        let mut out = Reporter::new(
+            Arc::new(Output::new(OutputTarget::Channel(events))),
+            &Environment::default(),
+        );
         out.banner("not for the screen");
         out.step(Step::Git, 1, 1, "Git");
         out.ok("found");
@@ -263,7 +268,7 @@ mod tests {
             .map(|event| match event {
                 Event::Step { id, .. } => format!("step {id}"),
                 Event::Line { kind, text } => format!("{kind:?} {text}"),
-                Event::Record(record) => format!("record {}", record.tool),
+                Event::Record(record) => format!("record {}", record.tool()),
             })
             .collect();
         assert_eq!(seen, ["step git", "Ok found", "record Git"]);
@@ -274,7 +279,10 @@ mod tests {
         let dir = scratch_dir("log-test").unwrap();
         // A channel nobody listens to keeps the test output clean and must not stop the log.
         let (events, _) = mpsc::channel();
-        let mut out = Reporter::new(Arc::new(Output::new(OutputTarget::Channel(events))));
+        let mut out = Reporter::new(
+            Arc::new(Output::new(OutputTarget::Channel(events))),
+            &Environment::default(),
+        );
         out.start_log(dir.path().to_path_buf(), "dry run", "Test");
         out.ok("found");
         out.record("Git", Status::UpToDate, "2.51.0", "");

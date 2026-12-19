@@ -1,20 +1,22 @@
-use anyhow::Result;
+use anyhow::{Error, Result, anyhow};
 
-use crate::options::CliArgs;
+use crate::options::{Action, CliArgs};
 use crate::output::OutputTarget;
 use crate::runner::refused::Refused;
 use crate::runner::{CancelToken, Listing, Outcome, execute, listing};
+use crate::system::Environment;
 
 /// The command-line entry: parses `args`, then lists or runs the steps on the console.
-pub fn run(args: Vec<String>) -> Result<i32> {
-    let Some(args) = CliArgs::parse(args)? else {
-        println!("{}", CliArgs::usage());
+pub fn run(args: Vec<String>, env: &Environment) -> Result<i32> {
+    let Some(args) = CliArgs::parse(args).map_err(with_hint)? else {
+        print!("{}", CliArgs::usage());
         return Ok(0);
     };
-    let result = if args.list {
-        listing(args).map(print_listing)
-    } else {
-        execute(args, OutputTarget::Console, &CancelToken::new()).map(print_log_path)
+    let result = match args.action() {
+        Action::List => listing(args, env).map(print_listing),
+        Action::Run => {
+            execute(args, env, OutputTarget::Console, &CancelToken::new()).map(print_log_path)
+        }
     };
     match result {
         Err(err) if err.downcast_ref::<Refused>().is_some() => {
@@ -23,6 +25,10 @@ pub fn run(args: Vec<String>) -> Result<i32> {
         }
         result => result,
     }
+}
+
+fn with_hint(err: Error) -> Error {
+    anyhow!("{err:#}\n\nFor the options, run: devsetup --help")
 }
 
 fn print_listing(listing: Listing) -> i32 {

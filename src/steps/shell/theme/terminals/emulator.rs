@@ -11,6 +11,7 @@ use crate::steps::shell::theme::terminals::gnome_terminal::gnome_terminal;
 use crate::steps::shell::theme::terminals::kitty::kitty_files;
 use crate::steps::shell::theme::terminals::konsole::konsole_files;
 use crate::steps::shell::theme::windows;
+use crate::system::Environment;
 
 /// A terminal emulator devsetup knows how to theme on Linux.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,10 +51,10 @@ const MAX_ANCESTORS: usize = 16;
 
 impl Emulator {
     /// The terminal devsetup is running in, from the environment it inherited.
-    pub fn detect() -> Option<Self> {
+    pub fn detect(env: &Environment) -> Option<Self> {
         MARKERS
             .iter()
-            .find(|(variable, _)| std::env::var_os(variable).is_some())
+            .find(|(variable, _)| env.variable(variable).is_some())
             .map(|(_, terminal)| *terminal)
             .or_else(Self::from_ancestors)
     }
@@ -84,7 +85,7 @@ impl Emulator {
     }
 
     pub fn apply(self, ctx: &mut Context, palette: &Palette) -> Result<()> {
-        let home = ctx.platform.home.clone();
+        let home = ctx.home().to_path_buf();
         match self {
             Emulator::Alacritty => write_files(ctx, alacritty_files(&home, palette)),
             Emulator::Ghostty => write_files(ctx, ghostty_files(&home, palette)),

@@ -38,19 +38,19 @@ impl Status {
 
 impl Record {
     pub fn tone(&self) -> Tone {
-        self.status.tone()
+        self.status().tone()
     }
 
     /// The version an update or install would bring, when the step names it.
     fn target_version(&self) -> Option<&str> {
-        self.detail.strip_prefix(TARGET_VERSION_PREFIX)
+        self.detail().strip_prefix(TARGET_VERSION_PREFIX)
     }
 
     /// The version that is current after this result: the target if one is named.
     pub fn latest(&self) -> &str {
-        match (self.target_version(), self.status) {
+        match (self.target_version(), self.status()) {
             (Some(target), _) => target,
-            (None, Status::UpToDate | Status::Installed | Status::Updated) => &self.version,
+            (None, Status::UpToDate | Status::Installed | Status::Updated) => self.version(),
             _ => "",
         }
     }
@@ -58,7 +58,7 @@ impl Record {
     /// The version a results table shows: the latest when known, else the installed one.
     pub fn shown_version(&self) -> &str {
         if self.latest().is_empty() {
-            &self.version
+            self.version()
         } else {
             self.latest()
         }
@@ -69,18 +69,18 @@ impl Record {
         if self.target_version().is_some() {
             ""
         } else {
-            &self.detail
+            self.detail()
         }
     }
 
     pub fn needs_reboot(&self) -> bool {
-        self.detail.contains("reboot")
+        self.detail().contains("reboot")
     }
 
     pub fn needs_new_shell(&self) -> bool {
         ["restart terminal", "reboot"]
             .iter()
-            .any(|hint| self.detail.contains(hint))
+            .any(|hint| self.detail().contains(hint))
     }
 }
 
@@ -89,12 +89,7 @@ mod tests {
     use super::*;
 
     fn record(status: Status, version: &str, detail: &str) -> Record {
-        Record {
-            tool: "helm".into(),
-            status,
-            version: version.into(),
-            detail: detail.into(),
-        }
+        Record::new("helm", status, version, detail)
     }
 
     #[test]

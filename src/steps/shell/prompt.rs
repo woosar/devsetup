@@ -6,7 +6,6 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::options::THEME_SLUGS;
 use crate::output::Status;
-use crate::programs::Programs;
 use crate::system::Version;
 
 const OH_MY_POSH_ID: &str = "JanDeDobbeleer.OhMyPosh";
@@ -27,35 +26,33 @@ const THEMES_MARK: &str = "__DEVSETUP_THEMES__";
 pub fn run(ctx: &mut Context) -> Result<()> {
     ctx.ensure_system_package("oh-my-posh", OH_MY_POSH_ID, "oh-my-posh", &["version"])?;
 
-    ctx.out.phase("oh-my-posh theme");
+    ctx.phase("oh-my-posh theme");
     let theme = ctx
-        .platform
-        .home
+        .home()
         .join(".config")
         .join("ohmyposh")
         .join("powerlevel10k_lean.omp.json");
     ctx.ensure_file("omp theme", &theme, THEME)?;
 
-    ctx.out.phase(&format!("{MODULE} module"));
+    ctx.phase(&format!("{MODULE} module"));
     let shells: Vec<&str> = ["powershell", "pwsh"]
         .into_iter()
-        .filter(|shell| ctx.programs.find(shell).is_some())
+        .filter(|shell| ctx.find(shell).is_some())
         .collect();
     for shell in &shells {
         terminal_icons(ctx, shell)?;
     }
 
-    ctx.out.phase("Nerd Font");
+    ctx.phase("Nerd Font");
     nerd_font(ctx)?;
 
-    ctx.out.phase("PowerShell profile");
+    ctx.phase("PowerShell profile");
     for shell in &shells {
-        let Some(path) = profile_path(&ctx.programs, shell) else {
-            ctx.out
-                .warn(&format!("could not determine the {shell} profile path"));
+        let Some(path) = profile_path(ctx, shell) else {
+            ctx.warn(&format!("could not determine the {shell} profile path"));
             continue;
         };
-        ctx.out.info(&format!("{shell}: {}", path.display()));
+        ctx.info(&format!("{shell}: {}", path.display()));
         ctx.ensure_file(&format!("{shell} profile"), &path, &profile())?;
     }
     Ok(())
@@ -68,19 +65,18 @@ fn profile() -> String {
     PROFILE.replace(THEMES_MARK, &themes)
 }
 
-fn powershell(programs: &Programs, shell: &str, script: &str) -> Option<String> {
-    programs
-        .capture(
-            shell,
-            &["-NoProfile", "-NonInteractive", "-Command", script],
-        )
-        .filter(|run| run.success())
-        .map(|run| run.stdout.trim().to_string())
+fn powershell(ctx: &Context, shell: &str, script: &str) -> Option<String> {
+    ctx.capture(
+        shell,
+        &["-NoProfile", "-NonInteractive", "-Command", script],
+    )
+    .filter(|run| run.success())
+    .map(|run| run.stdout().trim().to_string())
 }
 
 /// `$PROFILE` as the shell resolves it (Documents may be redirected to OneDrive).
-fn profile_path(programs: &Programs, shell: &str) -> Option<PathBuf> {
-    powershell(programs, shell, "$PROFILE")
+fn profile_path(ctx: &Context, shell: &str) -> Option<PathBuf> {
+    powershell(ctx, shell, "$PROFILE")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
 }
@@ -88,7 +84,7 @@ fn profile_path(programs: &Programs, shell: &str) -> Option<PathBuf> {
 fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
     let tool = format!("{MODULE} ({shell})");
     let installed = powershell(
-        &ctx.programs,
+        ctx,
         shell,
         &format!("$m = Get-Module -ListAvailable {MODULE} | Sort-Object Version -Descending | Select-Object -First 1; if ($m) {{ $m.Version.ToString() }}"),
     )
@@ -96,22 +92,21 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
     let latest = latest_gallery_version(ctx, MODULE);
 
     let action = match (&installed, &latest) {
-        (Some(version), _) if ctx.args.skip_updates => {
-            ctx.out.ok(&format!("{tool} {version} installed"));
-            ctx.out.record(&tool, Status::Skipped, version, "");
+        (Some(version), _) if ctx.args().skips_updates() => {
+            ctx.ok(&format!("{tool} {version} installed"));
+            ctx.record(&tool, Status::Skipped, version, "");
             return Ok(());
         }
         (Some(version), Some(latest)) if !is_older(version, latest) => {
-            ctx.out.ok(&format!("{tool} is up to date ({version})."));
-            ctx.out.record(&tool, Status::UpToDate, version, "");
+            ctx.ok(&format!("{tool} is up to date ({version})."));
+            ctx.record(&tool, Status::UpToDate, version, "");
             return Ok(());
         }
         (Some(version), None) => {
-            ctx.out.ok(&format!(
+            ctx.ok(&format!(
                 "{tool} {version} installed (PowerShell Gallery unreachable, no update check)"
             ));
-            ctx.out
-                .record(&tool, Status::UpToDate, version, "gallery unreachable");
+            ctx.record(&tool, Status::UpToDate, version, "gallery unreachable");
             return Ok(());
         }
         (Some(_), Some(_)) => "update",
@@ -119,7 +114,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
     };
     let target = latest.clone().unwrap_or_else(|| "latest".into());
     if ctx.dry_run() {
-        ctx.out.act(&format!(
+        ctx.act(&format!(
             "would {action} {MODULE} {target} for {shell} (CurrentUser scope)"
         ));
         let status = if installed.is_some() {
@@ -127,7 +122,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
         } else {
             Status::WouldInstall
         };
-        ctx.out.record(
+        ctx.record(
             &tool,
             status,
             installed.as_deref().unwrap_or_default(),
@@ -140,17 +135,16 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
         "Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null; \
          Install-Module {MODULE} -Scope CurrentUser -Force -AllowClobber"
     );
-    let run = ctx.programs.run_logged(
-        &ctx.out,
+    let run = ctx.run_logged(
         shell,
         &["-NoProfile", "-NonInteractive", "-Command", &script],
     )?;
     if !run.success() {
-        ctx.out.fail(&format!(
+        ctx.fail(&format!(
             "Install-Module {MODULE} failed with exit code {}",
-            run.code
+            run.code()
         ));
-        ctx.out.record(
+        ctx.record(
             &tool,
             Status::Failed,
             installed.as_deref().unwrap_or_default(),
@@ -163,8 +157,8 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
     } else {
         Status::Installed
     };
-    ctx.out.ok(&format!("{tool} {target} ready"));
-    ctx.out.record(
+    ctx.ok(&format!("{tool} {target} ready"));
+    ctx.record(
         &tool,
         status,
         &target,
@@ -196,13 +190,10 @@ fn latest_gallery_version(ctx: &Context, module: &str) -> Option<String> {
 
 fn nerd_font(ctx: &mut Context) -> Result<()> {
     let dirs: Vec<PathBuf> = [
-        std::env::var_os("LOCALAPPDATA").map(|dir| {
-            PathBuf::from(dir)
-                .join("Microsoft")
-                .join("Windows")
-                .join("Fonts")
-        }),
-        std::env::var_os("WINDIR").map(|dir| PathBuf::from(dir).join("Fonts")),
+        ctx.env()
+            .local_app_data()
+            .map(|dir| dir.join("Microsoft").join("Windows").join("Fonts")),
+        ctx.env().windows_dir().map(|dir| dir.join("Fonts")),
     ]
     .into_iter()
     .flatten()
@@ -217,33 +208,26 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
             (name.contains("Meslo") && name.contains("Nerd")).then_some(name)
         });
     if let Some(name) = found {
-        ctx.out.ok(&format!("Meslo Nerd Font installed ({name})"));
-        ctx.out.record("Nerd Font", Status::UpToDate, "", "Meslo");
+        ctx.ok(&format!("Meslo Nerd Font installed ({name})"));
+        ctx.record("Nerd Font", Status::UpToDate, "", "Meslo");
         return Ok(());
     }
     if ctx.dry_run() {
-        ctx.out
-            .act("would run: oh-my-posh font install meslo --headless");
-        ctx.out
-            .record("Nerd Font", Status::WouldInstall, "", "Meslo");
+        ctx.act("would run: oh-my-posh font install meslo --headless");
+        ctx.record("Nerd Font", Status::WouldInstall, "", "Meslo");
         return Ok(());
     }
-    let run = ctx.programs.run_logged(
-        &ctx.out,
-        "oh-my-posh",
-        &["font", "install", "meslo", "--headless"],
-    )?;
+    let run = ctx.run_logged("oh-my-posh", &["font", "install", "meslo", "--headless"])?;
     if run.success() {
-        ctx.out.ok("Meslo Nerd Font installed.");
-        ctx.out.info("Windows Terminal: Settings > Profiles > Defaults > Appearance > Font face > \"MesloLGM Nerd Font\"");
-        ctx.out.record("Nerd Font", Status::Installed, "", "Meslo");
+        ctx.ok("Meslo Nerd Font installed.");
+        ctx.info("Windows Terminal: Settings > Profiles > Defaults > Appearance > Font face > \"MesloLGM Nerd Font\"");
+        ctx.record("Nerd Font", Status::Installed, "", "Meslo");
     } else {
-        ctx.out.fail(&format!(
+        ctx.fail(&format!(
             "oh-my-posh font install failed with exit code {}",
-            run.code
+            run.code()
         ));
-        ctx.out
-            .record("Nerd Font", Status::Failed, "", "oh-my-posh font install");
+        ctx.record("Nerd Font", Status::Failed, "", "oh-my-posh font install");
     }
     Ok(())
 }

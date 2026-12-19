@@ -6,16 +6,16 @@ use crate::steps::languages::node::nvm_sh::run_nvm_sh;
 use crate::steps::languages::node::nvm_windows::run_windows;
 
 pub fn label(ctx: &Context) -> String {
-    let manager = if ctx.platform.is_windows() {
+    let manager = if ctx.platform().is_windows() {
         "nvm-windows"
-    } else if ctx.programs.find("mise").is_some() {
+    } else if ctx.find("mise").is_some() {
         "mise"
     } else {
         "nvm"
     };
     format!(
         "Node {} via {manager} (+ corepack, pnpm)",
-        ctx.args.node_version
+        ctx.args().node()
     )
 }
 
@@ -29,9 +29,9 @@ pub fn label(ctx: &Context) -> String {
 /// The target version comes from nodejs.org/dist/index.json, not from the managers'
 /// human-oriented listings.
 pub fn run(ctx: &mut Context) -> Result<()> {
-    if ctx.platform.is_windows() {
+    if ctx.platform().is_windows() {
         run_windows(ctx)
-    } else if ctx.programs.find("mise").is_some() {
+    } else if ctx.find("mise").is_some() {
         run_mise(ctx)
     } else {
         run_nvm_sh(ctx)
