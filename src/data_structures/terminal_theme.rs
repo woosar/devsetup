@@ -3,9 +3,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
-use crate::data_structures::palette::{ANSI_NAMES, Palette, rgb};
-use crate::data_structures::{Context, Status, windows_theme};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::windows_theme;
+use crate::options::palette::{ANSI_NAMES, Palette, rgb};
+use crate::output::Status;
+use crate::programs::Programs;
+use crate::system;
 
 /// A terminal emulator devsetup knows how to theme on Linux.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,7 +139,7 @@ fn write_file(ctx: &Context, path: &Path, content: &str) -> Result<bool> {
         fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
-    helpers::write_if_changed(ctx, path, content, "terminal theme")
+    ctx.write_if_changed(path, content, "terminal theme")
 }
 
 fn read(path: &Path) -> String {
@@ -404,11 +407,13 @@ fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
 const GNOME_PROFILES: &str = "/org/gnome/terminal/legacy/profiles:";
 
 fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
-    let default = helpers::capture(
-        "gsettings",
-        &["get", "org.gnome.Terminal.ProfilesList", "default"],
-    )
-    .filter(|run| run.success());
+    let default = ctx
+        .programs
+        .capture(
+            "gsettings",
+            &["get", "org.gnome.Terminal.ProfilesList", "default"],
+        )
+        .filter(|run| run.success());
     let Some(uuid) = default
         .map(|run| run.stdout.trim().trim_matches('\'').to_string())
         .filter(|uuid| !uuid.is_empty())
@@ -426,7 +431,7 @@ fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     let base = format!("{GNOME_PROFILES}/:{uuid}/");
     let stale: Vec<(String, String)> = gnome_settings(palette)
         .into_iter()
-        .filter(|(key, value)| dconf_read(&base, key) != *value)
+        .filter(|(key, value)| dconf_read(&ctx.programs, &base, key) != *value)
         .collect();
     if stale.is_empty() {
         ctx.out.ok(&format!(
@@ -446,7 +451,8 @@ fn gnome_terminal(ctx: &mut Context, palette: &Palette) -> Result<()> {
     }
     backup_dconf(ctx, &base)?;
     for (key, value) in &stale {
-        helpers::capture("dconf", &["write", &format!("{base}{key}"), value])
+        ctx.programs
+            .capture("dconf", &["write", &format!("{base}{key}"), value])
             .filter(|run| run.success())
             .with_context(|| format!("dconf write {key} failed"))?;
     }
@@ -486,19 +492,22 @@ fn gnome_settings(palette: &Palette) -> Vec<(String, String)> {
     .collect()
 }
 
-fn dconf_read(base: &str, key: &str) -> String {
-    helpers::capture("dconf", &["read", &format!("{base}{key}")])
+fn dconf_read(programs: &Programs, base: &str, key: &str) -> String {
+    programs
+        .capture("dconf", &["read", &format!("{base}{key}")])
         .map(|run| run.stdout.trim().to_string())
         .unwrap_or_default()
 }
 
 fn backup_dconf(ctx: &Context, base: &str) -> Result<()> {
-    let dump = helpers::capture("dconf", &["dump", base])
+    let dump = ctx
+        .programs
+        .capture("dconf", &["dump", base])
         .filter(|run| run.success())
         .context("dconf dump failed")?;
     let path = ctx.platform.home.join(format!(
         ".local/share/devsetup/gnome-terminal-profile.bak-{}.dconf",
-        helpers::utc_timestamp("%Y%m%d%H%M%S")
+        system::utc_timestamp("%Y%m%d%H%M%S")
     ));
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -514,7 +523,7 @@ fn backup_dconf(ctx: &Context, base: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_structures::palette::OSAKA_JADE;
+    use crate::options::palette::OSAKA_JADE;
 
     const IMPORT: &str = "~/.config/alacritty/themes/osaka-jade.toml";
 

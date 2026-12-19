@@ -139,10 +139,10 @@ pub fn find(slug: &str) -> Option<&'static Palette> {
 
 /// The theme the last run applied (`~/.config/devsetup/theme`), when devsetup still knows it.
 pub fn saved() -> Option<&'static Palette> {
-    find(&std::fs::read_to_string(crate::helpers::state_dir()?.join(SAVED_FILE)).ok()?)
+    find(&std::fs::read_to_string(crate::system::state_dir()?.join(SAVED_FILE)).ok()?)
 }
 
-/// File in `helpers::state_dir()` that remembers the applied theme's slug.
+/// File in `system::state_dir()` that remembers the applied theme's slug.
 pub const SAVED_FILE: &str = "theme";
 
 /// ANSI colour names in palette order, as most terminal configs spell them.

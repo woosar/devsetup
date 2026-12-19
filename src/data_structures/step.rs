@@ -1,6 +1,8 @@
 use anyhow::Result;
 
-use crate::data_structures::{CliArgs, Context, Platform};
+use crate::context::Context;
+use crate::options::CliArgs;
+use crate::system::Platform;
 
 /// One tool (or tool group) that the run detects, installs, updates and configures.
 ///

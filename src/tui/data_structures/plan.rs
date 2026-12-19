@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::data_structures::{Listing, StepInfo};
+use crate::runner::{Listing, StepInfo};
 use crate::tui::data_structures::{Outcome, StepReport, Tone};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

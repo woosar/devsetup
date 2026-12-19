@@ -6,33 +6,37 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use crate::data_structures::{CliArgs, PackageManager, Platform, Reporter};
-use crate::helpers;
+use crate::options::CliArgs;
+use crate::output::Reporter;
+use crate::packages::{PackageManager, Packages};
+use crate::programs::Programs;
+use crate::system::{self, Platform};
 
-/// Everything a step needs: the options, the platform, output, and network access.
+/// Everything a step needs: the options, the platform, output, programs, and network access.
 pub struct Context {
     pub args: CliArgs,
     pub platform: Platform,
     pub out: Reporter,
-    /// `None` on Windows.
-    pub package_manager: Option<PackageManager>,
+    pub programs: Programs,
+    pub packages: Packages,
     http: ureq::Agent,
     /// Set once `apt-get update` ran, so it happens at most once per run.
     pub apt_refreshed: bool,
 }
 
 impl Context {
-    pub fn new(args: CliArgs, platform: Platform, out: Reporter) -> Self {
+    pub fn new(args: CliArgs, platform: Platform, out: Reporter, programs: Programs) -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(600)))
             .user_agent(concat!("devsetup/", env!("CARGO_PKG_VERSION")))
             .build();
-        let package_manager = PackageManager::for_platform(&platform);
+        let packages = Packages::new(PackageManager::for_platform(&platform));
         Self {
             args,
             platform,
             out,
-            package_manager,
+            programs,
+            packages,
             http: config.into(),
             apt_refreshed: false,
         }
@@ -151,7 +155,7 @@ impl Context {
                         .is_some_and(|tag| !tag.is_empty())
             })
             .max_by_key(|release| {
-                helpers::release_order(release["tag_name"].as_str().unwrap_or_default())
+                system::release_order(release["tag_name"].as_str().unwrap_or_default())
             })
             .cloned()
             .with_context(|| format!("no release found for {repository}"))

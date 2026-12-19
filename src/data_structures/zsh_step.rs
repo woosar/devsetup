@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
-use crate::data_structures::{Context, Platform, Status, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::output::Status;
+use crate::system::{self, Platform};
 
 /// The p10k config this setup was captured from (`p10k configure`: lean, nerdfont-v3,
 /// 1 line, transient prompt, instant prompt quiet).
@@ -41,8 +43,8 @@ impl Step for ZshStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        helpers::ensure_system_package(ctx, "zsh", "zsh", "zsh", &["--version"])?;
-        if !helpers::skip_config(ctx, "login shell", "login shell") {
+        ctx.ensure_system_package("zsh", "zsh", "zsh", &["--version"])?;
+        if !ctx.skip_config("login shell", "login shell") {
             login_shell(ctx)?;
         }
 
@@ -53,28 +55,26 @@ impl Step for ZshStep {
             .map(PathBuf::from)
             .unwrap_or_else(|| omz_dir.join("custom"));
         ctx.out.phase("oh-my-zsh");
-        helpers::ensure_git_checkout(
-            ctx,
+        ctx.ensure_git_checkout(
             "oh-my-zsh",
             "https://github.com/ohmyzsh/ohmyzsh.git",
             &omz_dir,
         )?;
         ctx.out.phase("powerlevel10k");
         let p10k_dir = custom_dir.join("themes").join("powerlevel10k");
-        helpers::ensure_git_checkout(
-            ctx,
+        ctx.ensure_git_checkout(
             "powerlevel10k",
             "https://github.com/romkatv/powerlevel10k.git",
             &p10k_dir,
         )?;
 
         ctx.out.phase("~/.zshrc");
-        if !helpers::skip_config(ctx, "zshrc", "~/.zshrc") {
+        if !ctx.skip_config("zshrc", "~/.zshrc") {
             zshrc(ctx, &omz_dir)?;
         }
         ctx.out.phase("~/.p10k.zsh (prompt configuration)");
         let p10k_path = ctx.platform.home.join(".p10k.zsh");
-        helpers::ensure_file(ctx, "p10k config", &p10k_path, P10K_CONFIG)?;
+        ctx.ensure_file("p10k config", &p10k_path, P10K_CONFIG)?;
 
         ctx.out.phase("Nerd Font (prompt icons)");
         nerd_font(ctx)
@@ -83,10 +83,14 @@ impl Step for ZshStep {
 
 fn login_shell(ctx: &mut Context) -> Result<()> {
     ctx.out.phase("Login shell");
-    let user = helpers::capture("id", &["-un"])
+    let user = ctx
+        .programs
+        .capture("id", &["-un"])
         .map(|run| run.stdout.trim().to_string())
-        .unwrap_or_else(helpers::user_name);
-    let current = helpers::capture("getent", &["passwd", &user])
+        .unwrap_or_else(system::user_name);
+    let current = ctx
+        .programs
+        .capture("getent", &["passwd", &user])
         .and_then(|run| run.stdout.trim().rsplit(':').next().map(str::to_string))
         .unwrap_or_default();
     if current.ends_with("/zsh") {
@@ -95,7 +99,7 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
             .record("login shell", Status::UpToDate, "", &current);
         return Ok(());
     }
-    let Some(zsh) = helpers::find_program("zsh") else {
+    let Some(zsh) = ctx.programs.find("zsh") else {
         if ctx.dry_run() {
             ctx.out
                 .act("would make zsh the login shell (chsh) once it is installed");
@@ -131,13 +135,13 @@ fn login_shell(ctx: &mut Context) -> Result<()> {
     // stdin, which the TUI cannot hand over, while sudo reuses the credentials it confirmed
     // up front (`sudo -v`).
     let chsh = ["chsh", "-s", zsh.as_str(), user.as_str()];
-    let (program, args): (&str, &[&str]) = if helpers::is_root() {
+    let (program, args): (&str, &[&str]) = if ctx.programs.is_root() {
         (chsh[0], &chsh[1..])
     } else {
         ("sudo", &chsh)
     };
     ctx.out.info(&format!("{program} {}", args.join(" ")));
-    let run = helpers::run_attached(program, args)?;
+    let run = ctx.programs.run_attached(program, args)?;
     if !run.success() {
         bail!(
             "{program} {} failed with exit code {}",
@@ -250,7 +254,7 @@ fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
             changes.insert(0, "rebuilt from the oh-my-zsh template");
         }
         let reason = changes.join(", ");
-        helpers::write_if_changed(ctx, &path, &text, &reason)?;
+        ctx.write_if_changed(&path, &text, &reason)?;
         let status = if ctx.dry_run() {
             Status::WouldUpdate
         } else {
@@ -258,7 +262,7 @@ fn zshrc(ctx: &mut Context, omz_dir: &Path) -> Result<()> {
         };
         ctx.out.record("zshrc", status, "", &reason);
     }
-    helpers::add_omz_plugins(ctx, &path, &["git"])
+    ctx.add_omz_plugins(&path, &["git"])
 }
 
 /// Points the first `ZSH_THEME=` line at powerlevel10k (or adds one before oh-my-zsh is
@@ -302,7 +306,7 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
         ctx.out.info("WSL: the terminal runs on Windows, which renders the font; the Windows prompt step installs it there.");
         return Ok(());
     }
-    let Some(list) = helpers::capture("fc-list", &[":", "family"]) else {
+    let Some(list) = ctx.programs.capture("fc-list", &[":", "family"]) else {
         ctx.out
             .info("fontconfig (fc-list) not found; skipping the font check (headless system?).");
         return Ok(());
@@ -331,17 +335,17 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
     }
     let tag = ctx.github_latest_tag("ryanoasis/nerd-fonts")?;
     let url = format!("https://github.com/ryanoasis/nerd-fonts/releases/download/{tag}/Meslo.zip");
-    let dir = helpers::temp_dir("font")?;
+    let dir = system::temp_dir("font")?;
     let archive = dir.join("Meslo.zip");
     let result = ctx.download(&url, &archive).and_then(|()| {
-        helpers::extract_zip(&archive, &target, |name| {
+        system::extract_zip(&archive, &target, |name| {
             let file = name.rsplit('/').next().unwrap_or(name);
             file.ends_with(".ttf").then(|| PathBuf::from(file))
         })
     });
     let _ = fs::remove_dir_all(&dir);
     let count = result?;
-    helpers::capture("fc-cache", &["-f"]);
+    ctx.programs.capture("fc-cache", &["-f"]);
     ctx.out.ok(&format!(
         "installed {count} Meslo Nerd Font files into {}",
         target.display()

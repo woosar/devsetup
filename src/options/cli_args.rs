@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::data_structures::palette;
+use crate::options::palette;
 
 const USAGE: &str = "\
 usage: devsetup [options]

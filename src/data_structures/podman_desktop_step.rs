@@ -2,7 +2,10 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::data_structures::{Context, PackageManager, Platform, Status, Step};
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::output::Status;
+use crate::system::Platform;
 
 const WINGET_ID: &str = "RedHat.Podman-Desktop";
 
@@ -24,10 +27,9 @@ impl Step for PodmanDesktopStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        let winget = PackageManager::Winget;
         ctx.out
             .phase("A) Checking whether Podman Desktop is installed");
-        if !winget.is_installed(WINGET_ID) {
+        if !ctx.packages.is_installed(&ctx.programs, WINGET_ID) {
             let manual = [
                 std::env::var_os("ProgramFiles")
                     .map(|dir| PathBuf::from(dir).join("Podman Desktop")),
@@ -56,8 +58,11 @@ impl Step for PodmanDesktopStep {
                     .record("PodmanDesktop", Status::WouldInstall, "", "");
                 return Ok(());
             }
-            winget.install(WINGET_ID, &ctx.out)?;
-            let version = winget.installed_version(WINGET_ID).unwrap_or_default();
+            ctx.packages.install(&ctx.programs, WINGET_ID, &ctx.out)?;
+            let version = ctx
+                .packages
+                .installed_version(&ctx.programs, WINGET_ID)
+                .unwrap_or_default();
             ctx.out
                 .ok(&format!("Podman Desktop installed ({version})."));
             ctx.out
@@ -65,8 +70,9 @@ impl Step for PodmanDesktopStep {
             return Ok(());
         }
 
-        let current = winget
-            .installed_version(WINGET_ID)
+        let current = ctx
+            .packages
+            .installed_version(&ctx.programs, WINGET_ID)
             .unwrap_or_else(|| "unknown".into());
         ctx.out.ok(&format!("Podman Desktop {current} installed."));
         if ctx.args.skip_updates {
@@ -77,15 +83,19 @@ impl Step for PodmanDesktopStep {
         }
         ctx.out
             .phase("B) Checking for a newer Podman Desktop release");
-        if !winget.upgrade_available(WINGET_ID, &ctx.out) {
+        if !ctx
+            .packages
+            .upgrade_available(&ctx.programs, WINGET_ID, &ctx.out)
+        {
             ctx.out
                 .ok(&format!("Podman Desktop is up to date ({current})."));
             ctx.out
                 .record("PodmanDesktop", Status::UpToDate, &current, "");
             return Ok(());
         }
-        let latest = winget
-            .available_version(WINGET_ID)
+        let latest = ctx
+            .packages
+            .available_version(&ctx.programs, WINGET_ID)
             .unwrap_or_else(|| "newer version".into());
         ctx.out
             .info(&format!("Update available: {current} -> {latest}"));
@@ -101,8 +111,11 @@ impl Step for PodmanDesktopStep {
             );
             return Ok(());
         }
-        winget.upgrade(WINGET_ID, &ctx.out)?;
-        let new = winget.installed_version(WINGET_ID).unwrap_or(latest);
+        ctx.packages.upgrade(&ctx.programs, WINGET_ID, &ctx.out)?;
+        let new = ctx
+            .packages
+            .installed_version(&ctx.programs, WINGET_ID)
+            .unwrap_or(latest);
         ctx.out
             .ok(&format!("Podman Desktop updated: {current} -> {new}"));
         ctx.out.record(

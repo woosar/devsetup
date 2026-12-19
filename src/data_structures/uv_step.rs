@@ -2,8 +2,12 @@ use std::fs;
 
 use anyhow::{Result, bail};
 
-use crate::data_structures::{Context, PackageManager, Platform, Status, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::output::Status;
+use crate::packages::PackageManager;
+use crate::programs::Programs;
+use crate::system::{self, Platform};
 
 const WINGET_ID: &str = "astral-sh.uv";
 
@@ -27,7 +31,7 @@ impl Step for UvStep {
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
         ctx.out.phase("A) Checking whether uv is installed");
-        let Some(location) = helpers::find_program("uv") else {
+        let Some(location) = ctx.programs.find("uv") else {
             ctx.out.info("uv was not found on PATH.");
             ctx.out
                 .phase("B) Installing the latest uv via the official Astral installer");
@@ -37,8 +41,8 @@ impl Step for UvStep {
                 return Ok(());
             }
             run_installer(ctx)?;
-            helpers::refresh_path(&ctx.platform);
-            match uv_version() {
+            ctx.programs.refresh_path(&ctx.platform);
+            match uv_version(&ctx.programs) {
                 Some(version) => {
                     ctx.out.ok(&format!("uv {version} installed."));
                     ctx.out.record("uv", Status::Installed, &version, "");
@@ -53,7 +57,7 @@ impl Step for UvStep {
             return Ok(());
         };
 
-        let current = uv_version().unwrap_or_else(|| "unknown".into());
+        let current = uv_version(&ctx.programs).unwrap_or_else(|| "unknown".into());
         ctx.out
             .ok(&format!("uv {current} found at {}", location.display()));
         if ctx.args.skip_updates {
@@ -63,21 +67,21 @@ impl Step for UvStep {
         }
 
         ctx.out.phase("B) Checking for a newer uv release");
-        if ctx.package_manager == Some(PackageManager::Winget)
-            && PackageManager::Winget.is_installed(WINGET_ID)
+        if ctx.packages.manager() == PackageManager::Winget
+            && ctx.packages.is_installed(&ctx.programs, WINGET_ID)
         {
             ctx.out.info("Install method: winget.");
-            return helpers::ensure_system_package(ctx, "uv", WINGET_ID, "uv", &["--version"]);
+            return ctx.ensure_system_package("uv", WINGET_ID, "uv", &["--version"]);
         }
-        if ctx.platform.is_linux() && helpers::system_owned(&location) {
+        if ctx.platform.is_linux() && system::system_owned(&location) {
             ctx.out.info("Install method: system package.");
             let package = "uv";
-            return helpers::ensure_system_package(ctx, "uv", package, "uv", &["--version"]);
+            return ctx.ensure_system_package("uv", package, "uv", &["--version"]);
         }
 
         ctx.out.info("Install method: standalone installer.");
         match ctx.github_latest_tag("astral-sh/uv") {
-            Ok(latest) if helpers::same_version(&current, &latest) => {
+            Ok(latest) if system::same_version(&current, &latest) => {
                 ctx.out.ok(&format!("uv is up to date ({current})."));
                 ctx.out.record("uv", Status::UpToDate, &current, "");
                 return Ok(());
@@ -97,13 +101,15 @@ impl Step for UvStep {
                 .record("uv", Status::WouldUpdate, &current, "uv self update");
             return Ok(());
         }
-        let run = helpers::run_logged(&ctx.out, "uv", &["self", "update"])?;
+        let run = ctx
+            .programs
+            .run_logged(&ctx.out, "uv", &["self", "update"])?;
         if !run.success() {
             bail!("uv self update failed with exit code {}", run.code);
         }
-        helpers::refresh_path(&ctx.platform);
-        let new = uv_version().unwrap_or_else(|| current.clone());
-        if helpers::same_version(&new, &current) {
+        ctx.programs.refresh_path(&ctx.platform);
+        let new = uv_version(&ctx.programs).unwrap_or_else(|| current.clone());
+        if system::same_version(&new, &current) {
             ctx.out.ok(&format!("uv is up to date ({new})."));
             ctx.out.record("uv", Status::UpToDate, &new, "");
         } else {
@@ -115,13 +121,13 @@ impl Step for UvStep {
     }
 }
 
-fn uv_version() -> Option<String> {
-    helpers::tool_version("uv", &["--version"])
+fn uv_version(programs: &Programs) -> Option<String> {
+    programs.tool_version("uv", &["--version"])
 }
 
 fn run_installer(ctx: &Context) -> Result<()> {
     if ctx.platform.is_windows() {
-        let run = helpers::run_logged(
+        let run = ctx.programs.run_logged(
             &ctx.out,
             "powershell",
             &[
@@ -140,11 +146,11 @@ fn run_installer(ctx: &Context) -> Result<()> {
         }
         return Ok(());
     }
-    let dir = helpers::temp_dir("uv")?;
+    let dir = system::temp_dir("uv")?;
     let script = dir.join("install.sh");
     ctx.download("https://astral.sh/uv/install.sh", &script)?;
     // PATH is handled by the shell-config step, so the installer must not edit rc files.
-    let run = helpers::run_attached_with_env(
+    let run = ctx.programs.run_attached_with_env(
         "sh",
         &[&script.to_string_lossy()],
         &[("UV_NO_MODIFY_PATH", "1")],

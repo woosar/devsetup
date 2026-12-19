@@ -4,7 +4,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Padding, Paragraph, Wrap};
 
-use crate::data_structures::LineKind;
+use crate::output::LineKind;
 use crate::tui::data_structures::tone::{ACCENT, BG, FAILED_BG, SELECTED_BG};
 use crate::tui::data_structures::{App, RunState, SummaryRow, Tone};
 use crate::tui::views::common::{self, bold, dim, fg};

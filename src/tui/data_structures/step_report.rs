@@ -1,4 +1,4 @@
-use crate::data_structures::{Event, LineKind, Record};
+use crate::output::{Event, LineKind, Record};
 use crate::tui::data_structures::Tone;
 
 /// One line a step printed, kept for the screen.
@@ -163,7 +163,7 @@ fn combined_outcome(records: &[Record]) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_structures::Status;
+    use crate::output::Status;
 
     fn events() -> Vec<Event> {
         let record = |tool: &str, status, version: &str, detail: &str| {

@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::data_structures::{Context, Platform, Status, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::output::Status;
+use crate::system::{self, Platform};
 
 const TEMPLATE_MARKER: &str = "Template for one machine";
 const SCAFFOLD_MARKER: &str = "scaffold-placeholder-not-a-real-credential";
@@ -151,7 +153,7 @@ impl Step for KubeStep {
         ctx.out.phase("shell completions");
         completions(ctx)?;
         ctx.out.phase("split kubeconfig (~/.kube/config.d)");
-        if helpers::skip_config(ctx, "kubeconfig", "~/.kube layout") {
+        if ctx.skip_config("kubeconfig", "~/.kube layout") {
             return Ok(());
         }
         kubeconfig(ctx)?;
@@ -159,7 +161,7 @@ impl Step for KubeStep {
         let zshrc = ctx.platform.home.join(".zshrc");
         if zshrc.is_file() && ctx.platform.home.join(".oh-my-zsh").is_dir() {
             ctx.out.phase("oh-my-zsh plugins (kubectl, helm)");
-            helpers::add_omz_plugins(ctx, &zshrc, &["kubectl", "helm"])?;
+            ctx.add_omz_plugins(&zshrc, &["kubectl", "helm"])?;
         }
         Ok(())
     }
@@ -181,7 +183,7 @@ fn plan(
     latest: &str,
 ) -> Option<String> {
     let ours = local_bin(ctx).join(program);
-    let found = helpers::find_program(program);
+    let found = ctx.programs.find(program);
     let current_text = current.clone().unwrap_or_default();
     if let Some(location) = &found {
         ctx.out.ok(&format!(
@@ -193,7 +195,7 @@ fn plan(
             },
             location.display()
         ));
-        if helpers::system_owned(location) {
+        if system::system_owned(location) {
             ctx.out
                 .info("system package; the system upgrade keeps it current.");
             ctx.out
@@ -207,7 +209,7 @@ fn plan(
         if *location == ours
             && current
                 .as_deref()
-                .is_some_and(|version| helpers::same_version(version, latest))
+                .is_some_and(|version| system::same_version(version, latest))
             && !ctx.args.force
         {
             ctx.out.ok(&format!("{tool} is up to date ({latest})."));
@@ -234,7 +236,7 @@ fn plan(
 }
 
 fn finish(ctx: &mut Context, tool: &str, before: &str, latest: &str) {
-    helpers::refresh_path(&ctx.platform);
+    ctx.programs.refresh_path(&ctx.platform);
     ctx.out.ok(&format!(
         "installed {tool} {latest} -> {}",
         local_bin(ctx).display()
@@ -258,7 +260,9 @@ fn kubectl(ctx: &mut Context) -> Result<()> {
         .context("could not reach dl.k8s.io")?
         .trim()
         .to_string();
-    let current = helpers::tool_version("kubectl", &["version", "--client"]);
+    let current = ctx
+        .programs
+        .tool_version("kubectl", &["version", "--client"]);
     let Some(before) = plan(ctx, "kubectl", "kubectl", current, &latest) else {
         return Ok(());
     };
@@ -266,13 +270,13 @@ fn kubectl(ctx: &mut Context) -> Result<()> {
         "https://dl.k8s.io/release/{latest}/bin/linux/{}",
         ctx.platform.arch.go_name()
     );
-    let dir = helpers::temp_dir("kubectl")?;
+    let dir = system::temp_dir("kubectl")?;
     let binary = dir.join("kubectl");
     let result = (|| -> Result<()> {
         ctx.download(&format!("{base}/kubectl"), &binary)?;
         let expected = ctx.http_text(&format!("{base}/kubectl.sha256"))?;
-        helpers::verify_sha256(&binary, &expected)?;
-        helpers::install_executable(&binary, &local_bin(ctx).join("kubectl"))
+        system::verify_sha256(&binary, &expected)?;
+        system::install_executable(&binary, &local_bin(ctx).join("kubectl"))
     })();
     let _ = fs::remove_dir_all(&dir);
     result?;
@@ -282,12 +286,12 @@ fn kubectl(ctx: &mut Context) -> Result<()> {
 
 fn kubectx(ctx: &mut Context) -> Result<()> {
     let tag = ctx.github_latest_tag("ahmetb/kubectx")?;
-    let current = helpers::tool_version("kubectx", &["--version"]);
+    let current = ctx.programs.tool_version("kubectx", &["--version"]);
     let Some(before) = plan(ctx, "kubectx", "kubectx", current, &tag) else {
         return Ok(());
     };
     let release = format!("https://github.com/ahmetb/kubectx/releases/download/{tag}");
-    let dir = helpers::temp_dir("kubectx")?;
+    let dir = system::temp_dir("kubectx")?;
     let result = (|| -> Result<()> {
         let checksums = ctx.http_text(&format!("{release}/checksums.txt"))?;
         for program in ["kubectx", "kubens"] {
@@ -297,12 +301,12 @@ fn kubectx(ctx: &mut Context) -> Result<()> {
             );
             let archive = dir.join(&asset);
             ctx.download(&format!("{release}/{asset}"), &archive)?;
-            let expected = helpers::checksum_from_list(&checksums, &asset)
+            let expected = system::checksum_from_list(&checksums, &asset)
                 .with_context(|| format!("no checksum listed for {asset}"))?;
-            helpers::verify_sha256(&archive, &expected)?;
+            system::verify_sha256(&archive, &expected)?;
             let binary = dir.join(program);
-            helpers::extract_tar_gz_entry(&archive, program, &binary)?;
-            helpers::install_executable(&binary, &local_bin(ctx).join(program))?;
+            system::extract_tar_gz_entry(&archive, program, &binary)?;
+            system::install_executable(&binary, &local_bin(ctx).join(program))?;
         }
         Ok(())
     })();
@@ -314,10 +318,13 @@ fn kubectx(ctx: &mut Context) -> Result<()> {
 
 fn fzf(ctx: &mut Context) -> Result<()> {
     // kubectx only needs *an* fzf; one from the distro or elsewhere is left alone.
-    if let Some(location) = helpers::find_program("fzf")
+    if let Some(location) = ctx.programs.find("fzf")
         && location != local_bin(ctx).join("fzf")
     {
-        let version = helpers::tool_version("fzf", &["--version"]).unwrap_or_default();
+        let version = ctx
+            .programs
+            .tool_version("fzf", &["--version"])
+            .unwrap_or_default();
         ctx.out.ok(&format!(
             "fzf {version} already on PATH at {}; kubectx/kubens will use it",
             location.display()
@@ -328,23 +335,23 @@ fn fzf(ctx: &mut Context) -> Result<()> {
     }
     let tag = ctx.github_latest_tag("junegunn/fzf")?;
     let version = tag.trim_start_matches('v').to_string();
-    let current = helpers::tool_version("fzf", &["--version"]);
+    let current = ctx.programs.tool_version("fzf", &["--version"]);
     let Some(before) = plan(ctx, "fzf", "fzf", current, &version) else {
         return Ok(());
     };
     let release = format!("https://github.com/junegunn/fzf/releases/download/{tag}");
     let asset = format!("fzf-{version}-linux_{}.tar.gz", ctx.platform.arch.go_name());
-    let dir = helpers::temp_dir("fzf")?;
+    let dir = system::temp_dir("fzf")?;
     let result = (|| -> Result<()> {
         let archive = dir.join(&asset);
         ctx.download(&format!("{release}/{asset}"), &archive)?;
         let checksums = ctx.http_text(&format!("{release}/fzf_{version}_checksums.txt"))?;
-        let expected = helpers::checksum_from_list(&checksums, &asset)
+        let expected = system::checksum_from_list(&checksums, &asset)
             .with_context(|| format!("no checksum listed for {asset}"))?;
-        helpers::verify_sha256(&archive, &expected)?;
+        system::verify_sha256(&archive, &expected)?;
         let binary = dir.join("fzf");
-        helpers::extract_tar_gz_entry(&archive, "fzf", &binary)?;
-        helpers::install_executable(&binary, &local_bin(ctx).join("fzf"))
+        system::extract_tar_gz_entry(&archive, "fzf", &binary)?;
+        system::install_executable(&binary, &local_bin(ctx).join("fzf"))
     })();
     let _ = fs::remove_dir_all(&dir);
     result?;
@@ -354,14 +361,16 @@ fn fzf(ctx: &mut Context) -> Result<()> {
 
 fn helm(ctx: &mut Context) -> Result<()> {
     let tag = ctx.github_latest_tag("helm/helm")?;
-    let current = helpers::capture("helm", &["version", "--template", "{{.Version}}"])
-        .and_then(|run| helpers::first_version(&run.stdout));
+    let current = ctx
+        .programs
+        .capture("helm", &["version", "--template", "{{.Version}}"])
+        .and_then(|run| system::first_version(&run.stdout));
     let Some(before) = plan(ctx, "helm", "helm", current, &tag) else {
         return Ok(());
     };
     let arch = ctx.platform.arch.go_name();
     let asset = format!("helm-{tag}-linux-{arch}.tar.gz");
-    let dir = helpers::temp_dir("helm")?;
+    let dir = system::temp_dir("helm")?;
     let result = (|| -> Result<()> {
         let archive = dir.join(&asset);
         ctx.download(&format!("https://get.helm.sh/{asset}"), &archive)?;
@@ -370,10 +379,10 @@ fn helm(ctx: &mut Context) -> Result<()> {
             .split_whitespace()
             .next()
             .context("empty helm checksum file")?;
-        helpers::verify_sha256(&archive, expected)?;
+        system::verify_sha256(&archive, expected)?;
         let binary = dir.join("helm");
-        helpers::extract_tar_gz_entry(&archive, &format!("linux-{arch}/helm"), &binary)?;
-        helpers::install_executable(&binary, &local_bin(ctx).join("helm"))
+        system::extract_tar_gz_entry(&archive, &format!("linux-{arch}/helm"), &binary)?;
+        system::install_executable(&binary, &local_bin(ctx).join("helm"))
     })();
     let _ = fs::remove_dir_all(&dir);
     result?;
@@ -387,7 +396,10 @@ fn completions(ctx: &mut Context) -> Result<()> {
         .platform
         .home
         .join(".local/share/bash-completion/completions");
-    let tag = helpers::tool_version("kubectx", &["--version"]).map(|version| format!("v{version}"));
+    let tag = ctx
+        .programs
+        .tool_version("kubectx", &["--version"])
+        .map(|version| format!("v{version}"));
     let Some(tag) = tag else {
         ctx.out
             .info("kubectx not installed yet; completions follow on the next run.");
@@ -421,12 +433,14 @@ fn completions(ctx: &mut Context) -> Result<()> {
         );
     }
     for (path, program) in &generated {
-        if (path.is_file() && !ctx.args.force) || helpers::find_program(program).is_none() {
+        if (path.is_file() && !ctx.args.force) || ctx.programs.find(program).is_none() {
             continue;
         }
         if !ctx.dry_run() {
-            let run =
-                helpers::capture(program, &["completion", "bash"]).filter(|run| run.success());
+            let run = ctx
+                .programs
+                .capture(program, &["completion", "bash"])
+                .filter(|run| run.success());
             let Some(run) = run else {
                 ctx.out.warn(&format!("{program} completion bash failed"));
                 continue;
@@ -466,14 +480,14 @@ fn kubeconfig(ctx: &mut Context) -> Result<()> {
     } else {
         fs::create_dir_all(&config_d)
             .with_context(|| format!("cannot create {}", config_d.display()))?;
-        helpers::set_mode(&config_d, 0o700)?;
+        system::set_mode(&config_d, 0o700)?;
         // The base config is the write target for current-context; it must exist.
         if !config.is_file() {
             fs::write(
                 &config,
                 "apiVersion: v1\nkind: Config\nclusters: []\nusers: []\ncontexts: []\n",
             )?;
-            helpers::set_mode(&config, 0o600)?;
+            system::set_mode(&config, 0o600)?;
             created.push("config".to_string());
         }
     }
@@ -550,7 +564,7 @@ fn write_generated(ctx: &Context, path: &Path, content: &str, marker: &str) -> R
         fs::create_dir_all(parent)?;
     }
     fs::write(path, content).with_context(|| format!("cannot write {}", path.display()))?;
-    helpers::set_mode(path, 0o600)?;
+    system::set_mode(path, 0o600)?;
     if !path.is_file() {
         bail!("{} was not written", path.display());
     }

@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-use crate::data_structures::{Event, Outcome, Record, StepInfo};
+use crate::output::{Event, Record};
+use crate::runner::{CancelToken, Outcome, StepInfo};
 use crate::tui::data_structures::{
     AppEvent, OptionValue, Plan, Purpose, RunOptions, SPECS, ScanState, StepReport, Tone,
     run_options, step_report,
@@ -76,6 +77,7 @@ pub struct RunState {
     pub follow: bool,
     pub scroll: usize,
     pub whole_log: bool,
+    cancel: CancelToken,
     total: usize,
     started: Instant,
     ended: Option<Instant>,
@@ -175,7 +177,7 @@ impl App {
         }
     }
 
-    fn listed(&mut self, result: Result<crate::data_structures::Listing, String>) {
+    fn listed(&mut self, result: Result<crate::runner::Listing, String>) {
         match result {
             Ok(listing) => self.plan.listing = Some(listing),
             Err(err) => self.plan.scan = ScanState::Failed(err),
@@ -214,8 +216,8 @@ impl App {
         self.summary_cursor = 0;
     }
 
-    /// Checks what each step would do; only ever started by the user. Runs and checks
-    /// share the process's PATH and log, so a check never starts while either is going.
+    /// Checks what each step would do; only ever started by the user. It never
+    /// starts while a run or another check is going: a run changes what the check looks at.
     pub fn rescan(&mut self) {
         if self.running() || self.scanning() {
             self.message = Some("wait until the current check or run finishes".into());
@@ -424,7 +426,7 @@ impl App {
             KeyCode::Char('f') => run.follow = !run.follow,
             KeyCode::Tab => run.whole_log = !run.whole_log,
             KeyCode::Char('c') => {
-                crate::helpers::cancel();
+                run.cancel.cancel();
                 self.message = Some("cancelling after the current step".into());
             }
             KeyCode::Char('q') => self.message = Some("a run is in progress — c cancels it".into()),
@@ -534,7 +536,8 @@ impl App {
         let Some((args, expected)) = self.queued.take() else {
             return;
         };
-        helpers::start_run(args, self.tx.clone());
+        let cancel = CancelToken::new();
+        helpers::start_run(args, cancel.clone(), self.tx.clone());
         self.run = Some(RunState {
             expected,
             reports: Vec::new(),
@@ -543,6 +546,7 @@ impl App {
             follow: true,
             scroll: 0,
             whole_log: false,
+            cancel,
             total: 0,
             started: Instant::now(),
             ended: None,

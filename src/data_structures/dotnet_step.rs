@@ -5,8 +5,11 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use crate::data_structures::{Context, PackageManager, Platform, Status, Step};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::output::Status;
+use crate::programs::Programs;
+use crate::system::{self, Platform};
 
 /// The .NET SDK of one major channel, plus the Aspire CLI and project templates on top.
 ///
@@ -138,8 +141,8 @@ fn channels(index: &Value) -> Vec<Channel> {
 }
 
 /// Installed SDK versions from `dotnet --list-sdks` (`10.0.100 [C:\Program Files\dotnet\sdk]`).
-fn installed_sdks() -> Vec<(String, PathBuf)> {
-    let Some(run) = helpers::capture("dotnet", &["--list-sdks"]) else {
+fn installed_sdks(programs: &Programs) -> Vec<(String, PathBuf)> {
+    let Some(run) = programs.capture("dotnet", &["--list-sdks"]) else {
         return Vec::new();
     };
     run.stdout
@@ -154,9 +157,9 @@ fn installed_sdks() -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-fn channel_sdks(channel: &Channel) -> Vec<(String, PathBuf)> {
+fn channel_sdks(programs: &Programs, channel: &Channel) -> Vec<(String, PathBuf)> {
     let prefix = format!("{}.", channel.major);
-    installed_sdks()
+    installed_sdks(programs)
         .into_iter()
         .filter(|(version, _)| version.starts_with(&prefix))
         .collect()
@@ -164,7 +167,7 @@ fn channel_sdks(channel: &Channel) -> Vec<(String, PathBuf)> {
 
 fn newest(sdks: &[(String, PathBuf)]) -> Option<(String, PathBuf)> {
     sdks.iter()
-        .max_by_key(|(version, _)| helpers::release_order(version))
+        .max_by_key(|(version, _)| system::release_order(version))
         .cloned()
 }
 
@@ -177,7 +180,7 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
     };
     ctx.out
         .phase("A) Checking whether the .NET SDK is installed");
-    let all = installed_sdks();
+    let all = installed_sdks(&ctx.programs);
     if all.is_empty() {
         ctx.out.info("No .NET SDK found.");
     } else {
@@ -189,7 +192,7 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
                 .join(", ")
         ));
     }
-    let in_channel = channel_sdks(channel);
+    let in_channel = channel_sdks(&ctx.programs, channel);
 
     if in_channel.is_empty() {
         ctx.out
@@ -204,9 +207,9 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
             );
             return Ok(());
         }
-        PackageManager::Winget.install(&id, &ctx.out)?;
-        helpers::refresh_path(&ctx.platform);
-        let version = newest(&channel_sdks(channel))
+        ctx.packages.install(&ctx.programs, &id, &ctx.out)?;
+        ctx.programs.refresh_path(&ctx.platform);
+        let version = newest(&channel_sdks(&ctx.programs, channel))
             .map(|(version, _)| version)
             .unwrap_or_default();
         ctx.out.ok(&format!("SDK {channel} installed ({version})."));
@@ -224,7 +227,7 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
     }
     ctx.out
         .phase(&format!("B) Checking for a newer .NET SDK {channel}"));
-    if !PackageManager::Winget.is_installed(&id) {
+    if !ctx.packages.is_installed(&ctx.programs, &id) {
         ctx.out.warn(&format!(
             "SDK {channel} is present but not winget-managed (Visual Studio installs its own copy)."
         ));
@@ -234,14 +237,15 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
             .record("DotNet", Status::Skipped, &current, "not winget-managed");
         return Ok(());
     }
-    if !PackageManager::Winget.upgrade_available(&id, &ctx.out) {
+    if !ctx.packages.upgrade_available(&ctx.programs, &id, &ctx.out) {
         ctx.out
             .ok(&format!("SDK {channel} is up to date ({current})."));
         ctx.out.record("DotNet", Status::UpToDate, &current, "");
         return Ok(());
     }
-    let latest = PackageManager::Winget
-        .available_version(&id)
+    let latest = ctx
+        .packages
+        .available_version(&ctx.programs, &id)
         .unwrap_or_else(|| "newer version".into());
     ctx.out.info(&format!("Update available -> {latest}"));
     ctx.out.phase("C) Updating the .NET SDK");
@@ -255,9 +259,9 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
         );
         return Ok(());
     }
-    PackageManager::Winget.upgrade(&id, &ctx.out)?;
-    helpers::refresh_path(&ctx.platform);
-    let new = newest(&channel_sdks(channel))
+    ctx.packages.upgrade(&ctx.programs, &id, &ctx.out)?;
+    ctx.programs.refresh_path(&ctx.platform);
+    let new = newest(&channel_sdks(&ctx.programs, channel))
         .map(|(version, _)| version)
         .unwrap_or_default();
     ctx.out.ok(&format!("SDK updated: {current} -> {new}"));
@@ -269,12 +273,12 @@ fn sdk_windows(ctx: &mut Context, channel: &Channel) -> Result<()> {
 fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
     let user_dir = ctx.platform.home.join(".dotnet");
     // .NET aborts at start-up without ICU, which minimal systems lack.
-    helpers::ensure_prerequisites(ctx, ".NET", &["libicu-dev"], &["icu"])?;
+    ctx.ensure_prerequisites(".NET", &["libicu-dev"], &["icu"])?;
     adopt_user_dotnet(ctx);
 
     ctx.out
         .phase("A) Checking whether the .NET SDK is installed");
-    let in_channel = channel_sdks(channel);
+    let in_channel = channel_sdks(&ctx.programs, channel);
     let latest = latest_sdk(ctx, channel);
     match &latest {
         Ok(version) => ctx
@@ -306,7 +310,7 @@ fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
         }
         run_dotnet_install(ctx, &args)?;
         adopt_user_dotnet(ctx);
-        let version = newest(&channel_sdks(channel))
+        let version = newest(&channel_sdks(&ctx.programs, channel))
             .map(|(version, _)| version)
             .unwrap_or_default();
         ctx.out.ok(&format!("SDK {channel} installed ({version})."));
@@ -337,7 +341,7 @@ fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
         );
         return Ok(());
     };
-    if !helpers::newer_release(&latest, &current) {
+    if !system::newer_release(&latest, &current) {
         ctx.out
             .ok(&format!("SDK {channel} is up to date ({current})."));
         ctx.out.record("DotNet", Status::UpToDate, &current, "");
@@ -346,10 +350,7 @@ fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
     ctx.out
         .info(&format!("Update available: {current} -> {latest}"));
     if !location.starts_with(&user_dir) {
-        let hint = ctx
-            .package_manager
-            .map(PackageManager::upgrade_hint)
-            .unwrap_or_default();
+        let hint = ctx.packages.manager().upgrade_hint();
         ctx.out.warn(&format!(
             "This SDK belongs to the system package manager; update it with: {hint}"
         ));
@@ -375,7 +376,7 @@ fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
         return Ok(());
     }
     run_dotnet_install(ctx, &args)?;
-    let new = newest(&channel_sdks(channel))
+    let new = newest(&channel_sdks(&ctx.programs, channel))
         .map(|(version, _)| version)
         .unwrap_or_default();
     ctx.out.ok(&format!("SDK updated: {current} -> {new}"));
@@ -386,11 +387,12 @@ fn sdk_linux(ctx: &mut Context, channel: &Channel) -> Result<()> {
 
 /// Puts `~/.dotnet` first and sets DOTNET_ROOT, so this run uses the user-local SDK and
 /// global tools find their runtime.
-fn adopt_user_dotnet(ctx: &Context) {
+fn adopt_user_dotnet(ctx: &mut Context) {
     let user_dir = ctx.platform.home.join(".dotnet");
     if user_dir.join("dotnet").is_file() {
-        helpers::set_extra_env("DOTNET_ROOT", &user_dir.to_string_lossy());
-        helpers::refresh_path(&ctx.platform);
+        ctx.programs
+            .set_env("DOTNET_ROOT", &user_dir.to_string_lossy());
+        ctx.programs.refresh_path(&ctx.platform);
     }
 }
 
@@ -428,14 +430,14 @@ fn install_args(ctx: &Context, channel: &Channel, version: Option<&str>) -> Vec<
 }
 
 fn run_dotnet_install(ctx: &Context, args: &[String]) -> Result<()> {
-    let dir = helpers::temp_dir("dotnet")?;
+    let dir = system::temp_dir("dotnet")?;
     let script = dir.join("dotnet-install.sh");
     ctx.download("https://dot.net/v1/dotnet-install.sh", &script)?;
     let script = script.to_string_lossy().into_owned();
     let argv: Vec<&str> = std::iter::once(script.as_str())
         .chain(args.iter().map(String::as_str))
         .collect();
-    let run = helpers::run_attached("bash", &argv);
+    let run = ctx.programs.run_attached("bash", &argv);
     let _ = fs::remove_dir_all(&dir);
     let run = run?;
     if !run.success() {
@@ -444,9 +446,10 @@ fn run_dotnet_install(ctx: &Context, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn aspire_version() -> Option<String> {
+fn aspire_version(programs: &Programs) -> Option<String> {
     // `aspire --version` appends a build hash (13.4.6+87fe259e...); keep the semver.
-    helpers::capture("aspire", &["--version"])
+    programs
+        .capture("aspire", &["--version"])
         .and_then(|run| {
             run.stdout.lines().next().map(|line| {
                 line.split('+')
@@ -466,8 +469,8 @@ fn latest_aspire(ctx: &Context, prerelease: bool) -> Option<String> {
 
 /// The version of an installed `dotnet new` template package, from `dotnet new uninstall`
 /// (which only lists what is installed when called without arguments).
-fn installed_template_version(package: &str) -> Option<String> {
-    let run = helpers::capture("dotnet", &["new", "uninstall"])?;
+fn installed_template_version(programs: &Programs, package: &str) -> Option<String> {
+    let run = programs.capture("dotnet", &["new", "uninstall"])?;
     let mut lines = run.stdout.lines().skip_while(|line| line.trim() != package);
     lines.next()?;
     lines.take(3).find_map(|line| {
@@ -489,13 +492,13 @@ fn latest_nuget(ctx: &Context, id: &str, prerelease: bool) -> Option<String> {
         .iter()
         .filter_map(|version| version.as_str())
         .filter(|version| prerelease || !version.contains('-'))
-        .max_by_key(|version| helpers::release_order(version))
+        .max_by_key(|version| system::release_order(version))
         .map(str::to_string)
 }
 
 fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
-    helpers::refresh_path(&ctx.platform);
-    if helpers::find_program("dotnet").is_none() {
+    ctx.programs.refresh_path(&ctx.platform);
+    if ctx.programs.find("dotnet").is_none() {
         ctx.out
             .warn("dotnet not available yet; skipping Aspire tooling. Re-run in a new terminal.");
         return Ok(());
@@ -503,7 +506,9 @@ fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
     ctx.out.phase("Aspire tooling (CLI + project templates)");
 
     // Aspire dropped the workload model in 9.0; a leftover workload causes confusing restore errors.
-    let workloads = helpers::capture("dotnet", &["workload", "list"])
+    let workloads = ctx
+        .programs
+        .capture("dotnet", &["workload", "list"])
         .map(|run| run.stdout)
         .unwrap_or_default();
     if workloads
@@ -523,7 +528,7 @@ fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
         }
         args
     };
-    match aspire_version() {
+    match aspire_version(&ctx.programs) {
         None => {
             ctx.out.info("aspire CLI not found.");
             if ctx.dry_run() {
@@ -534,10 +539,12 @@ fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
                 ctx.out
                     .record("Aspire", Status::WouldInstall, "", "Aspire.Cli");
             } else {
-                let run = helpers::run_logged(&ctx.out, "dotnet", &tool_args("install"))?;
+                let run = ctx
+                    .programs
+                    .run_logged(&ctx.out, "dotnet", &tool_args("install"))?;
                 if run.success() {
-                    helpers::refresh_path(&ctx.platform);
-                    let version = aspire_version().unwrap_or_default();
+                    ctx.programs.refresh_path(&ctx.platform);
+                    let version = aspire_version(&ctx.programs).unwrap_or_default();
                     ctx.out.ok(&format!("Aspire CLI installed ({version})."));
                     ctx.out.record("Aspire", Status::Installed, &version, "");
                 } else {
@@ -559,7 +566,7 @@ fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
             .skip("Aspire CLI update suppressed by --skip-updates."),
         Some(before)
             if latest_aspire(ctx, prerelease)
-                .is_some_and(|latest| !helpers::newer_release(&latest, &before)) =>
+                .is_some_and(|latest| !system::newer_release(&latest, &before)) =>
         {
             ctx.out.ok(&format!("Aspire CLI is up to date ({before})."));
             ctx.out.record("Aspire", Status::UpToDate, &before, "");
@@ -586,8 +593,10 @@ fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
                 );
             } else {
                 // `dotnet tool update` is a no-op when current, so it doubles as the check.
-                let run = helpers::run_logged(&ctx.out, "dotnet", &tool_args("update"))?;
-                let after = aspire_version().unwrap_or_else(|| before.clone());
+                let run = ctx
+                    .programs
+                    .run_logged(&ctx.out, "dotnet", &tool_args("update"))?;
+                let after = aspire_version(&ctx.programs).unwrap_or_else(|| before.clone());
                 if !run.success() {
                     ctx.out.fail(&format!(
                         "Aspire CLI update failed with exit code {}.",
@@ -613,10 +622,10 @@ fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
     }
 
     // `dotnet new install` uninstalls and reinstalls even a current pack, so compare first.
-    let installed_templates = installed_template_version("Aspire.ProjectTemplates");
+    let installed_templates = installed_template_version(&ctx.programs, "Aspire.ProjectTemplates");
     let latest_templates = latest_nuget(ctx, "aspire.projecttemplates", prerelease);
     if let (Some(installed), Some(latest)) = (&installed_templates, &latest_templates)
-        && !helpers::newer_release(latest, installed)
+        && !system::newer_release(latest, installed)
     {
         ctx.out.ok(&format!(
             "Aspire project templates are up to date ({installed})."
@@ -633,7 +642,9 @@ fn aspire(ctx: &mut Context, prerelease: bool) -> Result<()> {
             .act(&format!("would run: dotnet new install {package}"));
         return Ok(());
     }
-    let run = helpers::run_logged(&ctx.out, "dotnet", &["new", "install", &package])?;
+    let run = ctx
+        .programs
+        .run_logged(&ctx.out, "dotnet", &["new", "install", &package])?;
     let text = run.combined();
     if run.success() {
         ctx.out.ok("Aspire project templates installed/updated.");

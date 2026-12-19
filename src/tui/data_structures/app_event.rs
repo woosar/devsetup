@@ -1,4 +1,5 @@
-use crate::data_structures::{Event, Listing, Outcome};
+use crate::output::Event;
+use crate::runner::{Listing, Outcome};
 
 /// Everything the worker thread reports to the screen. Scan events carry the scan they
 /// belong to, so a superseded scan is ignored.

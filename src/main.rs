@@ -1,5 +1,12 @@
+mod context;
 mod data_structures;
-mod helpers;
+mod install;
+mod options;
+mod output;
+mod packages;
+mod programs;
+mod runner;
+mod system;
 mod tui;
 
 fn main() {
@@ -7,7 +14,7 @@ fn main() {
     let result = if tui::wanted(&args) {
         tui::run(args)
     } else {
-        helpers::run(
+        runner::run(
             args.into_iter()
                 .filter(|arg| arg != tui::PLAIN_FLAG)
                 .collect(),

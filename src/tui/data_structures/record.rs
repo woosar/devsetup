@@ -1,4 +1,4 @@
-use crate::data_structures::{Record, Status};
+use crate::output::{Record, Status};
 use crate::tui::data_structures::Tone;
 
 const TARGET_VERSION_PREFIX: &str = "-> ";

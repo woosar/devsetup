@@ -3,8 +3,12 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::data_structures::{Context, Platform, Status, Step, THEME_SLUGS};
-use crate::helpers;
+use crate::context::Context;
+use crate::data_structures::Step;
+use crate::options::THEME_SLUGS;
+use crate::output::Status;
+use crate::programs::Programs;
+use crate::system::{self, Platform};
 
 const OH_MY_POSH_ID: &str = "JanDeDobbeleer.OhMyPosh";
 const THEME: &str = include_str!("../../assets/powerlevel10k_lean.omp.json");
@@ -33,13 +37,7 @@ impl Step for PromptStep {
     }
 
     fn run(&self, ctx: &mut Context) -> Result<()> {
-        helpers::ensure_system_package(
-            ctx,
-            "oh-my-posh",
-            OH_MY_POSH_ID,
-            "oh-my-posh",
-            &["version"],
-        )?;
+        ctx.ensure_system_package("oh-my-posh", OH_MY_POSH_ID, "oh-my-posh", &["version"])?;
 
         ctx.out.phase("oh-my-posh theme");
         let theme = ctx
@@ -48,12 +46,12 @@ impl Step for PromptStep {
             .join(".config")
             .join("ohmyposh")
             .join("powerlevel10k_lean.omp.json");
-        helpers::ensure_file(ctx, "omp theme", &theme, THEME)?;
+        ctx.ensure_file("omp theme", &theme, THEME)?;
 
         ctx.out.phase(&format!("{MODULE} module"));
         let shells: Vec<&str> = ["powershell", "pwsh"]
             .into_iter()
-            .filter(|shell| helpers::find_program(shell).is_some())
+            .filter(|shell| ctx.programs.find(shell).is_some())
             .collect();
         for shell in &shells {
             terminal_icons(ctx, shell)?;
@@ -64,13 +62,13 @@ impl Step for PromptStep {
 
         ctx.out.phase("PowerShell profile");
         for shell in &shells {
-            let Some(path) = profile_path(shell) else {
+            let Some(path) = profile_path(&ctx.programs, shell) else {
                 ctx.out
                     .warn(&format!("could not determine the {shell} profile path"));
                 continue;
             };
             ctx.out.info(&format!("{shell}: {}", path.display()));
-            helpers::ensure_file(ctx, &format!("{shell} profile"), &path, &profile())?;
+            ctx.ensure_file(&format!("{shell} profile"), &path, &profile())?;
         }
         Ok(())
     }
@@ -82,18 +80,19 @@ fn profile() -> String {
     PROFILE.replace(THEMES_MARK, &themes)
 }
 
-fn powershell(shell: &str, script: &str) -> Option<String> {
-    helpers::capture(
-        shell,
-        &["-NoProfile", "-NonInteractive", "-Command", script],
-    )
-    .filter(|run| run.success())
-    .map(|run| run.stdout.trim().to_string())
+fn powershell(programs: &Programs, shell: &str, script: &str) -> Option<String> {
+    programs
+        .capture(
+            shell,
+            &["-NoProfile", "-NonInteractive", "-Command", script],
+        )
+        .filter(|run| run.success())
+        .map(|run| run.stdout.trim().to_string())
 }
 
 /// `$PROFILE` as the shell resolves it (Documents may be redirected to OneDrive).
-fn profile_path(shell: &str) -> Option<PathBuf> {
-    powershell(shell, "$PROFILE")
+fn profile_path(programs: &Programs, shell: &str) -> Option<PathBuf> {
+    powershell(programs, shell, "$PROFILE")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
 }
@@ -101,6 +100,7 @@ fn profile_path(shell: &str) -> Option<PathBuf> {
 fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
     let tool = format!("{MODULE} ({shell})");
     let installed = powershell(
+        &ctx.programs,
         shell,
         &format!("$m = Get-Module -ListAvailable {MODULE} | Sort-Object Version -Descending | Select-Object -First 1; if ($m) {{ $m.Version.ToString() }}"),
     )
@@ -114,7 +114,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
             return Ok(());
         }
         (Some(version), Some(latest))
-            if helpers::version_at_least(version, latest) != Some(false) =>
+            if system::version_at_least(version, latest) != Some(false) =>
         {
             ctx.out.ok(&format!("{tool} is up to date ({version})."));
             ctx.out.record(&tool, Status::UpToDate, version, "");
@@ -154,7 +154,7 @@ fn terminal_icons(ctx: &mut Context, shell: &str) -> Result<()> {
         "Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null; \
          Install-Module {MODULE} -Scope CurrentUser -Force -AllowClobber"
     );
-    let run = helpers::run_logged(
+    let run = ctx.programs.run_logged(
         &ctx.out,
         shell,
         &["-NoProfile", "-NonInteractive", "-Command", &script],
@@ -234,7 +234,7 @@ fn nerd_font(ctx: &mut Context) -> Result<()> {
             .record("Nerd Font", Status::WouldInstall, "", "Meslo");
         return Ok(());
     }
-    let run = helpers::run_logged(
+    let run = ctx.programs.run_logged(
         &ctx.out,
         "oh-my-posh",
         &["font", "install", "meslo", "--headless"],
