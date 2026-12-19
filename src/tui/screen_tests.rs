@@ -18,7 +18,7 @@ use crate::runner::{Listing, Outcome};
 use crate::step::Step;
 use crate::system::Environment;
 use crate::tui::data_structures::tone::{ACCENT, FAILED_BG, SELECTED_BG};
-use crate::tui::data_structures::{App, AppEvent, Suspend};
+use crate::tui::data_structures::{App, AppEvent, CheckId, Effect};
 use crate::tui::views;
 
 const WIDTH: u16 = 160;
@@ -27,15 +27,19 @@ const HEIGHT: u16 = 40;
 /// The app as a person uses it: keys go in, events arrive, screens come out.
 struct Session {
     app: App,
-    /// The check whose events count.
-    generation: u64,
+    /// The latest check that was asked for.
+    check: CheckId,
 }
 
 impl Session {
     fn new() -> Self {
+        let mut app = App::new(false, None);
+        let Effect::Check(listing) = app.list_steps() else {
+            panic!("steps are listed by a check")
+        };
         Self {
-            app: App::new(false, Environment::default()),
-            generation: 1,
+            app,
+            check: listing.id,
         }
     }
 
@@ -57,37 +61,37 @@ impl Session {
 
     fn list(&mut self) {
         self.app.apply(AppEvent::Listed {
-            generation: self.generation,
+            id: self.check,
             result: Ok(Listing::sample()),
         });
     }
 
     /// Starts a check, which lists the steps again first.
     fn check(&mut self) {
-        self.press(KeyCode::Char('r'));
-        self.generation += 1;
+        if let Some(Effect::Check(request)) = self.press(KeyCode::Char('r')) {
+            self.check = request.id;
+        }
         self.list();
     }
 
     fn check_event(&mut self, event: Event) {
-        self.app.apply(AppEvent::Scan {
-            generation: self.generation,
+        self.app.apply(AppEvent::Check {
+            id: self.check,
             event,
         });
     }
 
     fn check_done(&mut self, result: Result<Outcome, String>) {
-        self.app.apply(AppEvent::Scanned {
-            generation: self.generation,
+        self.app.apply(AppEvent::Checked {
+            id: self.check,
             result,
         });
     }
 
     /// Starts the selected steps, with the password prompt confirmed on Linux.
     fn run(&mut self) {
-        self.press(KeyCode::Enter);
-        if self.app.pending.take() == Some(Suspend::Sudo) {
-            self.app.after_sudo(true);
+        if let Some(Effect::ConfirmSudo(request)) = self.press(KeyCode::Enter) {
+            self.app.start_run(request);
         }
     }
 
@@ -99,17 +103,17 @@ impl Session {
         self.app.apply(AppEvent::RunDone(result));
     }
 
-    fn press(&mut self, code: KeyCode) {
-        self.app.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+    fn press(&mut self, code: KeyCode) -> Option<Effect> {
+        self.app.handle_key(KeyEvent::new(code, KeyModifiers::NONE))
     }
 
     fn press_times(&mut self, code: KeyCode, times: usize) {
-        (0..times).for_each(|_| self.press(code));
+        (0..times).for_each(|_| drop(self.press(code)));
     }
 
     fn type_text(&mut self, text: &str) {
         text.chars()
-            .for_each(|character| self.press(KeyCode::Char(character)));
+            .for_each(|character| drop(self.press(KeyCode::Char(character))));
     }
 
     /// Opens the Node version, the tenth option, for editing.

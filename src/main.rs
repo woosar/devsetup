@@ -16,7 +16,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let env = Environment::read();
     let result = if tui::wanted(&args) {
-        tui::run(args, env)
+        tui::run(&args, env)
     } else {
         runner::run(args, &env)
     };

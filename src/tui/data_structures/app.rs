@@ -1,18 +1,15 @@
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-use crate::options::saved_theme;
+use crate::options::palette::Palette;
 use crate::output::{Event, Record};
 use crate::runner::{CancelToken, Outcome, StepInfo};
 use crate::step::Step;
-use crate::system::Environment;
 use crate::tui::data_structures::{
-    AppEvent, OptionValue, Plan, Purpose, RunOptions, SPECS, ScanState, StepReport, Tone,
-    run_options, step_report,
+    AppEvent, CheckId, CheckRequest, CheckScope, Effect, OptionValue, Plan, Purpose, RunOptions,
+    RunRequest, SPECS, ScanState, StepReport, Tone, run_options, step_report,
 };
-use crate::tui::helpers;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -33,15 +30,6 @@ pub enum Filter {
     All,
     Changed,
     Failed,
-}
-
-/// Work that needs the real terminal, so the screen steps aside for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Suspend {
-    Sudo,
-    Terminal,
-    Shell,
-    Restart,
 }
 
 /// Where the guided setup stands, shown as the stepper in every header.
@@ -107,30 +95,23 @@ pub struct App {
     pub filter: Filter,
     pub message: Option<String>,
     pub tick: usize,
-    pub quit: bool,
     pub exit_code: i32,
-    pub pending: Option<Suspend>,
     /// Set when the run installed something that only works after Windows restarts.
     pub restart_prompt: bool,
     /// This session was started by the restart it scheduled.
     pub resumed: bool,
-    /// What the runs it starts get as their environment.
-    pub env: Environment,
-    queued: Option<(Vec<String>, Vec<Step>)>,
-    scan_generation: u64,
-    tx: Sender<AppEvent>,
-    rx: Receiver<AppEvent>,
+    check: CheckId,
 }
 
 const ONLY_FLAG: &str = "--only";
 const PAGE: usize = 10;
 
 impl App {
-    pub fn new(resumed: bool, env: Environment) -> Self {
-        let (tx, rx) = mpsc::channel();
-        let mut app = Self {
+    /// `saved_theme` is the one the last run applied.
+    pub fn new(resumed: bool, saved_theme: Option<&Palette>) -> Self {
+        Self {
             plan: Plan::new(),
-            options: RunOptions::new(saved_theme(&env)),
+            options: RunOptions::new(saved_theme),
             screen: Screen::Plan,
             focus: Focus::Steps,
             step_cursor: 0,
@@ -143,41 +124,23 @@ impl App {
             filter: Filter::All,
             message: None,
             tick: 0,
-            quit: false,
             exit_code: 0,
-            pending: None,
             restart_prompt: false,
             resumed,
-            env,
-            queued: None,
-            scan_generation: 0,
-            tx,
-            rx,
-        };
-        app.start_listing();
-        app
+            check: CheckId::default(),
+        }
     }
 
     // events
 
-    pub fn drain_events(&mut self) {
-        while let Ok(event) = self.rx.try_recv() {
-            self.apply(event);
-        }
-    }
-
     pub fn apply(&mut self, event: AppEvent) {
         match event {
-            AppEvent::Listed { generation, result } if generation == self.scan_generation => {
-                self.listed(result)
-            }
-            AppEvent::Scan { generation, event } if generation == self.scan_generation => {
+            AppEvent::Listed { id, result } if id == self.check => self.listed(result),
+            AppEvent::Check { id, event } if id == self.check => {
                 step_report::absorb(&mut self.plan.reports, event)
             }
-            AppEvent::Scanned { generation, result } if generation == self.scan_generation => {
-                self.scanned(result)
-            }
-            AppEvent::Listed { .. } | AppEvent::Scan { .. } | AppEvent::Scanned { .. } => {}
+            AppEvent::Checked { id, result } if id == self.check => self.scanned(result),
+            AppEvent::Listed { .. } | AppEvent::Check { .. } | AppEvent::Checked { .. } => {}
             AppEvent::Run(event) => self.run_event(event),
             AppEvent::RunDone(result) => self.run_done(result),
         }
@@ -224,44 +187,37 @@ impl App {
 
     /// Checks what each step would do; only ever started by the user. It never
     /// starts while a run or another check is going: a run changes what the check looks at.
-    pub fn rescan(&mut self) {
+    fn rescan(&mut self) -> Option<Effect> {
         if self.running() || self.scanning() {
             self.message = Some("wait until the current check or run finishes".into());
-            return;
+            return None;
         }
-        self.start_scan(true);
+        Some(self.request_check(CheckScope::DryRun))
     }
 
     /// Lists the steps without checking them, so the plan has rows before the first check.
-    fn start_listing(&mut self) {
-        self.start_scan(false);
+    pub fn list_steps(&mut self) -> Effect {
+        self.request_check(CheckScope::ListOnly)
     }
 
-    fn start_scan(&mut self, check: bool) {
-        self.scan_generation += 1;
+    fn request_check(&mut self, scope: CheckScope) -> Effect {
+        self.check = self.check.next();
         self.scan_stale = false;
         self.plan.reports.clear();
-        self.plan.scan = if check {
-            ScanState::Scanning
-        } else {
-            ScanState::Idle
+        self.plan.scan = match scope {
+            CheckScope::ListOnly => ScanState::Idle,
+            CheckScope::DryRun => ScanState::Scanning,
         };
         let args = [
             self.options.args(Purpose::Scan),
             self.plan.prerelease_args(),
         ]
         .concat();
-        // Tests draw the screen only; nothing may check or change this machine.
-        if cfg!(test) {
-            return;
-        }
-        helpers::spawn_scan(
-            self.scan_generation,
+        Effect::Check(CheckRequest {
+            id: self.check,
             args,
-            check,
-            self.env.clone(),
-            self.tx.clone(),
-        );
+            scope,
+        })
     }
 
     /// A run changed the machine, so the last check no longer says what the steps would do.
@@ -310,37 +266,48 @@ impl App {
 
     // keys
 
-    pub fn handle_key(&mut self, key: KeyEvent) {
+    /// Returns what has to happen outside the screen because of the key.
+    pub fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
         self.message = None;
         if self.editing.is_some() {
-            return self.edit_key(key.code);
+            self.edit_key(key.code);
+            return None;
         }
         match self.screen {
             Screen::Plan => self.plan_key(key.code),
-            Screen::Detail => self.detail_key(key.code),
-            Screen::Run => self.run_key(key.code),
+            Screen::Detail => {
+                self.detail_key(key.code);
+                None
+            }
+            Screen::Run => {
+                self.run_key(key.code);
+                None
+            }
             Screen::Summary => self.summary_key(key.code),
         }
     }
 
-    fn plan_key(&mut self, code: KeyCode) {
+    fn plan_key(&mut self, code: KeyCode) -> Option<Effect> {
         match code {
-            KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
+            KeyCode::Char('q') | KeyCode::Esc => return Some(Effect::Quit),
             KeyCode::Tab | KeyCode::BackTab => self.switch_focus(),
             KeyCode::Up | KeyCode::Char('k') => self.move_plan_cursor(-1),
             KeyCode::Down | KeyCode::Char('j') => self.move_plan_cursor(1),
             KeyCode::Char(' ') => self.activate(),
             KeyCode::Enter if self.focus == Focus::Options => self.activate(),
-            KeyCode::Enter => self.start_plan(),
+            KeyCode::Enter => return self.start_plan(),
             KeyCode::Right | KeyCode::Char('l') if self.focus == Focus::Steps => self.open_detail(),
             KeyCode::Char('a') => self.toggle_all(),
             KeyCode::Char('p') if self.focus == Focus::Steps => self.toggle_cursor_prerelease(),
             KeyCode::Char('d') => self.change_option(run_options::DRY_RUN),
-            KeyCode::Char('r') => self.rescan(),
-            KeyCode::Char('t') if !self.scanning() => self.pending = Some(Suspend::Terminal),
+            KeyCode::Char('r') => return self.rescan(),
+            KeyCode::Char('t') if !self.scanning() => {
+                return Some(Effect::RunPlain(self.plan_args()));
+            }
             KeyCode::Char('t') => self.message = Some("wait until the check finishes".into()),
             _ => {}
         }
+        None
     }
 
     fn switch_focus(&mut self) {
@@ -450,12 +417,12 @@ impl App {
         }
     }
 
-    fn summary_key(&mut self, code: KeyCode) {
+    fn summary_key(&mut self, code: KeyCode) -> Option<Effect> {
         if self.restart_prompt {
             return self.restart_key(code);
         }
         match code {
-            KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
+            KeyCode::Char('q') | KeyCode::Esc => return Some(Effect::Quit),
             KeyCode::Up | KeyCode::Char('k') => {
                 self.summary_cursor = self.summary_cursor.saturating_sub(1)
             }
@@ -463,22 +430,29 @@ impl App {
                 self.summary_cursor = step(self.summary_cursor, 1, self.summary_rows().len())
             }
             KeyCode::Char('f') => self.next_filter(),
-            KeyCode::Char('r') => self.rerun_failed(),
+            KeyCode::Char('r') => return self.rerun_failed(),
             KeyCode::Char('b') => self.back_to_plan(),
-            KeyCode::Char('z') if self.can_open_shell() => self.pending = Some(Suspend::Shell),
+            KeyCode::Char('z') if self.can_open_shell() => return Some(Effect::OpenShell),
             _ => {}
         }
+        None
     }
 
-    fn restart_key(&mut self, code: KeyCode) {
+    fn restart_key(&mut self, code: KeyCode) -> Option<Effect> {
         match code {
-            KeyCode::Enter => self.pending = Some(Suspend::Restart),
+            KeyCode::Enter => return Some(Effect::Restart),
             KeyCode::Char('l') | KeyCode::Esc => {
                 self.restart_prompt = false;
                 self.message = Some("restart Windows before you use WSL".into());
             }
             _ => {}
         }
+        None
+    }
+
+    pub fn restart_failed(&mut self, err: &anyhow::Error) {
+        self.restart_prompt = false;
+        self.message = Some(format!("could not schedule the restart: {err:#}"));
     }
 
     fn next_filter(&mut self) {
@@ -503,16 +477,19 @@ impl App {
         .concat()
     }
 
-    fn start_plan(&mut self) {
+    fn start_plan(&mut self) -> Option<Effect> {
         if self.scanning() {
             self.message = Some("wait until the check finishes".into());
-            return;
+            return None;
         }
-        self.begin(self.plan_args(), self.plan.selected_ids());
+        self.request_run(RunRequest {
+            args: self.plan_args(),
+            expected: self.plan.selected_ids(),
+        })
     }
 
-    fn rerun_failed(&mut self) {
-        let ids = self
+    fn rerun_failed(&mut self) -> Option<Effect> {
+        let expected = self
             .run
             .as_ref()
             .map(RunState::failed_ids)
@@ -520,56 +497,48 @@ impl App {
         let args = [
             self.options.args(Purpose::Run),
             self.plan.prerelease_args(),
-            vec![ONLY_FLAG.into(), Step::join_ids(&ids, ",")],
+            vec![ONLY_FLAG.into(), Step::join_ids(&expected, ",")],
         ]
         .concat();
-        self.begin(args, ids);
+        self.request_run(RunRequest { args, expected })
     }
 
-    fn begin(&mut self, args: Vec<String>, expected: Vec<Step>) {
-        if expected.is_empty() {
+    fn request_run(&mut self, request: RunRequest) -> Option<Effect> {
+        if request.expected.is_empty() {
             self.message = Some("nothing to run".into());
-            return;
+            return None;
         }
-        self.queued = Some((args, expected));
         if cfg!(target_os = "linux") && !self.options.dry_run() {
-            self.pending = Some(Suspend::Sudo);
-            return;
+            return Some(Effect::ConfirmSudo(request));
         }
-        self.launch();
+        Some(self.start_run(request))
     }
 
-    /// Called after the sudo prompt: a refused password cancels the queued run.
-    pub fn after_sudo(&mut self, confirmed: bool) {
-        if confirmed {
-            return self.launch();
-        }
-        self.queued = None;
+    pub fn sudo_refused(&mut self) {
         self.message = Some("sudo was not confirmed — run cancelled".into());
     }
 
-    fn launch(&mut self) {
-        let Some((args, expected)) = self.queued.take() else {
-            return;
-        };
+    /// Shows the run, which the returned effect starts.
+    pub fn start_run(&mut self, request: RunRequest) -> Effect {
         let cancel = CancelToken::new();
-        if !cfg!(test) {
-            helpers::start_run(args, cancel.clone(), self.env.clone(), self.tx.clone());
-        }
         self.run = Some(RunState {
-            expected,
+            expected: request.expected,
             reports: Vec::new(),
             outcome: None,
             dry_run: self.options.dry_run(),
             follow: true,
             scroll: 0,
             whole_log: false,
-            cancel,
+            cancel: cancel.clone(),
             total: 0,
             started: Instant::now(),
             ended: None,
         });
         self.screen = Screen::Run;
+        Effect::Run {
+            args: request.args,
+            cancel,
+        }
     }
 
     /// A fresh shell after the run picks up the new PATH and shell config (Linux and macOS).
