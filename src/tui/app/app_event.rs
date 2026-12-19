@@ -1,20 +1,21 @@
 use crate::output::Event;
 use crate::runner::{Listing, Outcome};
+use crate::tui::app::check_request::CheckId;
 
-/// Everything the worker thread reports to the screen. Scan events carry the scan they
-/// belong to, so a superseded scan is ignored.
+/// Everything the worker threads report to the screen. What comes from a check says from which
+/// one, so a superseded check is ignored.
 #[derive(Debug)]
 pub enum AppEvent {
     Listed {
-        generation: u64,
+        id: CheckId,
         result: Result<Listing, String>,
     },
-    Scan {
-        generation: u64,
+    Check {
+        id: CheckId,
         event: Event,
     },
-    Scanned {
-        generation: u64,
+    Checked {
+        id: CheckId,
         result: Result<Outcome, String>,
     },
     Run(Event),

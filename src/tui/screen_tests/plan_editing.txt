@@ -1,0 +1,40 @@
+ devsetup  Test OS, x86_64  ·  apply  ·  check up to date                                                      Check  › [Choose] ›  Install  ›  Restart  ›  Done
+ → Untick what you don't want, then press Enter to install.
+
+ ╭ Steps · 5 of 6 selected ────────────────────────────────────────────────────────────────────────╮ ╭ Details · system ────────────────────────────────────────╮
+ │    id               installed    latest       action                                            │ │Full system upgrade                                       │
+ │[-] system                                     off with these options                            │ │system   → for the full transcript                        │
+ │[x] git              2.51.0       2.51.0       up to date                                        │ │                                                          │
+ │[x] rust             1.98.0       1.99.1       update                                            │ │no check result for this step yet                         │
+ │[x] dotnet           10.0.100     10.0.101     1 to change · 2 parts                             │ │                                                          │
+ │[x] node                          26.15.1      install                                           │ │                                                          │
+ │[x] wsl                                        not reported                                      │ │                                                          │
+ │                                                                                                 │ │                                                          │
+ │                                                                                                 │ │                                                          │
+ │                                                                                                 │ │                                                          │
+ │                                                                                                 │ ╰──────────────────────────────────────────────────────────╯
+ │                                                                                                 │
+ │                                                                                                 │ ╔ Options ─────────────────────────────────────────────────╮
+ │                                                                                                 │ │[ ] dry run                                               │
+ │                                                                                                 │ │[ ] skip updates                                          │
+ │                                                                                                 │ │[ ] force reinstall                                       │
+ │                                                                                                 │ │[ ] tools only (no config)                                │
+ │                                                                                                 │ │[ ] system upgrade · linux                                │
+ │                                                                                                 │ │[x] Aspire CLI                                            │
+ │                                                                                                 │ │[x] corepack + pnpm                                       │
+ │                                                                                                 │ │[x] zsh login shell · linux                               │
+ │                                                                                                 │ │[x] kube scaffold contexts                                │
+>│                                                                                                 │ │    node version                lt█                       │
+ │                                                                                                 │ │    dotnet channel              ‹ latest ›                │
+ │                                                                                                 │ │    min protoc                  ‹ 33.0 ›                  │
+ │                                                                                                 │ │    terminal theme              ‹ osaka-jade ›            │
+ │                                                                                                 │ │    log dir                     (default)                 │
+ │                                                                                                 │ │                                                          │
+ │                                                                                                 │ │                                                          │
+ ╰ 2 to update  1 to install  1 current ───────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────╯
+
+ ╭ Same run from the command line ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │$ devsetup                                                                                                                                                    │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ [type] value  [enter] save  [esc] cancel

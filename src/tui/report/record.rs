@@ -1,10 +1,11 @@
 use crate::output::{Record, Status};
-use crate::tui::data_structures::Tone;
+use crate::tui::tone::Tone;
 
 const TARGET_VERSION_PREFIX: &str = "-> ";
 
 impl Status {
     /// Plain-language action, as the plan screen phrases it.
+    #[must_use]
     pub fn action(self) -> &'static str {
         match self {
             Status::Installed => "installed",
@@ -17,6 +18,7 @@ impl Status {
         }
     }
 
+    #[must_use]
     pub fn tone(self) -> Tone {
         match self {
             Status::Installed | Status::Updated => Tone::Changed,
@@ -28,6 +30,7 @@ impl Status {
         }
     }
 
+    #[must_use]
     pub fn changes(self) -> bool {
         matches!(
             self,
@@ -37,25 +40,37 @@ impl Status {
 }
 
 impl Record {
+    #[must_use]
     pub fn tone(&self) -> Tone {
         self.status().tone()
     }
 
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        self.status() == Status::Failed
+    }
+
     /// The version an update or install would bring, when the step names it.
+    #[must_use]
     fn target_version(&self) -> Option<&str> {
         self.detail().strip_prefix(TARGET_VERSION_PREFIX)
     }
 
     /// The version that is current after this result: the target if one is named.
+    #[must_use]
     pub fn latest(&self) -> &str {
         match (self.target_version(), self.status()) {
             (Some(target), _) => target,
             (None, Status::UpToDate | Status::Installed | Status::Updated) => self.version(),
-            _ => "",
+            (
+                None,
+                Status::Skipped | Status::WouldInstall | Status::WouldUpdate | Status::Failed,
+            ) => "",
         }
     }
 
     /// The version a results table shows: the latest when known, else the installed one.
+    #[must_use]
     pub fn shown_version(&self) -> &str {
         if self.latest().is_empty() {
             self.version()
@@ -65,6 +80,7 @@ impl Record {
     }
 
     /// The detail unless it only repeats the target version.
+    #[must_use]
     pub fn note(&self) -> &str {
         if self.target_version().is_some() {
             ""
@@ -73,10 +89,12 @@ impl Record {
         }
     }
 
+    #[must_use]
     pub fn needs_reboot(&self) -> bool {
         self.detail().contains("reboot")
     }
 
+    #[must_use]
     pub fn needs_new_shell(&self) -> bool {
         ["restart terminal", "reboot"]
             .iter()

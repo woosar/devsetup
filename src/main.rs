@@ -15,10 +15,9 @@ use crate::system::Environment;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let env = Environment::read();
-    let result = if tui::wanted(&args) {
-        tui::run(args, env)
-    } else {
-        runner::run(args, &env)
+    let result = match tui::wanted(&args) {
+        Some(session) => tui::run(session, env),
+        None => runner::run(args, &env),
     };
     match result {
         Ok(code) => std::process::exit(code),
