@@ -1,2 +1,0 @@
-# Bash on Linux fails on CRLF, so keep LF in checkouts on Windows too.
-*.sh text eol=lf
