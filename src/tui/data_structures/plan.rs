@@ -42,29 +42,27 @@ impl Plan {
     pub fn steps(&self) -> &[StepInfo] {
         self.listing
             .as_ref()
-            .map(|listing| listing.steps.as_slice())
+            .map(Listing::steps)
             .unwrap_or_default()
     }
 
     pub fn platform(&self) -> Option<&str> {
-        self.listing
-            .as_ref()
-            .map(|listing| listing.platform.as_str())
+        self.listing.as_ref().map(Listing::platform)
     }
 
     pub fn report(&self, step: &StepInfo) -> Option<&StepReport> {
-        self.reports.iter().find(|report| report.id == step.id)
+        self.reports.iter().find(|report| report.id == step.id())
     }
 
     pub fn selected(&self, step: &StepInfo) -> bool {
-        step.runs && !self.deselected.contains(&step.id)
+        step.runs() && !self.deselected.contains(&step.id())
     }
 
     pub fn selected_ids(&self) -> Vec<Step> {
         self.steps()
             .iter()
             .filter(|step| self.selected(step))
-            .map(|step| step.id)
+            .map(StepInfo::id)
             .collect()
     }
 
@@ -77,21 +75,21 @@ impl Plan {
     pub fn set_all(&mut self, selected: bool) {
         self.deselected.clear();
         if !selected {
-            self.deselected = self.steps().iter().map(|step| step.id).collect();
+            self.deselected = self.steps().iter().map(StepInfo::id).collect();
         }
     }
 
     pub fn prerelease(&self, step: &StepInfo) -> bool {
-        step.offers_prerelease && self.prerelease.contains(&step.id)
+        step.offers_prerelease() && self.prerelease.contains(&step.id())
     }
 
     /// Flips the step between its stable and prerelease track; `false` when it has none.
     pub fn toggle_prerelease(&mut self, step: &StepInfo) -> bool {
-        if !step.offers_prerelease {
+        if !step.offers_prerelease() {
             return false;
         }
-        if !self.prerelease.remove(&step.id) {
-            self.prerelease.insert(step.id);
+        if !self.prerelease.remove(&step.id()) {
+            self.prerelease.insert(step.id());
         }
         true
     }
@@ -111,8 +109,8 @@ impl Plan {
         let skipped: Vec<Step> = self
             .steps()
             .iter()
-            .filter(|step| step.runs && !self.selected(step))
-            .map(|step| step.id)
+            .filter(|step| step.runs() && !self.selected(step))
+            .map(StepInfo::id)
             .collect();
         if skipped.is_empty() {
             return Vec::new();
@@ -121,7 +119,7 @@ impl Plan {
     }
 
     pub fn outcome(&self, step: &StepInfo) -> Outcome {
-        if !step.runs {
+        if !step.runs() {
             return Outcome::note("off with these options", Tone::Dim);
         }
         let report = self.report(step).map(StepReport::outcome);

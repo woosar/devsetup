@@ -10,6 +10,7 @@ use crate::system::{user_name, utc_timestamp};
 /// What a run says and the per-tool result table. Every line also goes to the run log, so the
 /// log is a full transcript of the run. The output decides whether lines are printed on the
 /// console or sent to a screen.
+#[derive(Debug)]
 pub struct Reporter {
     output: Arc<Output>,
     color: bool,

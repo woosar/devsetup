@@ -30,7 +30,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
     let context = common::platform_context(app)
         .into_iter()
-        .chain([Span::styled(format!("  ›  {}", step.id), dim())])
+        .chain([Span::styled(format!("  ›  {}", step.id()), dim())])
         .collect();
     common::header(frame, header, app, context);
     draw_results(frame, results, plan, step);
@@ -57,7 +57,7 @@ fn draw_results(frame: &mut Frame, area: Rect, plan: &Plan, step: &StepInfo) {
         .map(record_row);
     let lines: Vec<Line> = std::iter::once(header).chain(rows).collect();
     frame.render_widget(
-        Paragraph::new(lines).block(common::pane(step.label.clone(), false)),
+        Paragraph::new(lines).block(common::pane(step.label().to_string(), false)),
         area,
     );
 }

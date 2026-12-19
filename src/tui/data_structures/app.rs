@@ -208,7 +208,7 @@ impl App {
         };
         run.ended = Some(Instant::now());
         self.exit_code = match &result {
-            Ok(outcome) => outcome.code,
+            Ok(outcome) => outcome.code(),
             Err(_) => 1,
         };
         run.outcome = Some(result);
@@ -271,7 +271,7 @@ impl App {
     }
 
     fn toggle_cursor_step(&mut self) {
-        let Some(id) = self.cursor_step().map(|step| step.id) else {
+        let Some(id) = self.cursor_step().map(StepInfo::id) else {
             return;
         };
         self.plan.toggle(id);
@@ -284,7 +284,7 @@ impl App {
         if self.plan.toggle_prerelease(&step) {
             self.scan_stale = true;
         } else {
-            self.message = Some(format!("{} has no prerelease track", step.id));
+            self.message = Some(format!("{} has no prerelease track", step.id()));
         }
     }
 
@@ -676,7 +676,7 @@ impl RunState {
 
     pub fn log(&self) -> Option<String> {
         let outcome = self.outcome.as_ref()?.as_ref().ok()?;
-        outcome.log.as_ref().map(|path| path.display().to_string())
+        outcome.log().map(|path| path.display().to_string())
     }
 
     pub fn error(&self) -> Option<&str> {

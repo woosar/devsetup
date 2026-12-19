@@ -3,7 +3,7 @@ use anyhow::{Result, bail};
 use crate::context::Context;
 use crate::options::CliArgs;
 use crate::output::{OutputTarget, Status};
-use crate::runner::prepared::{Prepared, prepare, select};
+use crate::runner::prepared::Prepared;
 use crate::runner::refused::Refused;
 use crate::runner::{CancelToken, Outcome};
 use crate::step::Step;
@@ -11,16 +11,17 @@ use crate::step::Step;
 /// Runs the selected steps, writes the run log and the summary. Output goes to
 /// `target`. Once `cancel` is triggered, no further step starts.
 pub fn execute(args: CliArgs, target: OutputTarget, cancel: &CancelToken) -> Result<Outcome> {
-    let Prepared { mut ctx, steps } = prepare(args, target)?;
+    let prepared = Prepared::new(args, target)?;
+    let selected = prepared.selected();
+    let mut ctx = prepared.into_context();
     if ctx.platform.is_windows() && ctx.programs.find("winget").is_none() {
-        bail!(Refused(
-            "winget (App Installer) was not found on PATH.\nInstall 'App Installer' from the Microsoft Store or https://github.com/microsoft/winget-cli/releases/latest".into()
+        bail!(Refused::new(
+            "winget (App Installer) was not found on PATH.\nInstall 'App Installer' from the Microsoft Store or https://github.com/microsoft/winget-cli/releases/latest"
         ));
     }
-    let selected = select(&ctx.args, &steps);
     let code = run_steps(&mut ctx, &selected, cancel);
     let log = ctx.out.log_file();
-    Ok(Outcome { code, log })
+    Ok(Outcome::new(code, log))
 }
 
 fn run_steps(ctx: &mut Context, selected: &[Step], cancel: &CancelToken) -> i32 {
