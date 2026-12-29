@@ -1,0 +1,54 @@
+import type { Line, Source, Update, Workspace } from "@/lib/protocol"
+
+/** The lines of each step, in the pieces they arrived in, so that old ones aren't drawn again. */
+export type Transcripts = Readonly<Record<string, readonly (readonly Line[])[]>>
+
+/** What Rust has told the window so far. */
+export interface ScreenState {
+  /** null until the first update. */
+  workspace: Workspace | null
+  transcripts: Readonly<Record<Source, Transcripts>>
+  /** The user closed the window during a run and has to confirm it. */
+  isCloseRequested: boolean
+}
+
+export const INITIAL_STATE: ScreenState = {
+  workspace: null,
+  transcripts: { check: {}, run: {} },
+  isCloseRequested: false,
+}
+
+export type ScreenAction = Update | { kind: "closeAnswered" }
+
+export function screenReducer(
+  state: ScreenState,
+  action: ScreenAction
+): ScreenState {
+  switch (action.kind) {
+    case "workspace":
+      return { ...state, workspace: action.workspace }
+    case "linesCleared":
+      return {
+        ...state,
+        transcripts: { ...state.transcripts, [action.source]: {} },
+      }
+    case "lines": {
+      const transcripts = state.transcripts[action.source]
+      const pieces = transcripts[action.step] ?? []
+      return {
+        ...state,
+        transcripts: {
+          ...state.transcripts,
+          [action.source]: {
+            ...transcripts,
+            [action.step]: [...pieces, action.lines],
+          },
+        },
+      }
+    }
+    case "closeRequested":
+      return { ...state, isCloseRequested: true }
+    case "closeAnswered":
+      return { ...state, isCloseRequested: false }
+  }
+}
