@@ -8,10 +8,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
 use crate::options::RunMode;
+use crate::setup::{OutputLine, Tone};
 use crate::tui::app::{App, Screen, Stage};
-use crate::tui::report::OutputLine;
 use crate::tui::session::Session;
-use crate::tui::tone::{ACCENT, BG, BORDER, DIM, FG, SELECTED_BG, Tone};
+use crate::tui::tone::{ACCENT, BG, BORDER, DIM, FG, SELECTED_BG, ToneColor};
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
@@ -175,7 +175,7 @@ fn guide(app: &App) -> String {
     };
     let failures = match app.screen() {
         Screen::Summary(summary) => summary.run().count(&[Tone::Fail]),
-        Screen::Plan | Screen::Detail { .. } | Screen::Run(_) => 0,
+        Screen::Plan | Screen::Detail { .. } | Screen::Run { .. } => 0,
     };
     match app.stage() {
         Stage::Check => format!("{welcome}Checking what is installed with a dry run; nothing changes yet."),

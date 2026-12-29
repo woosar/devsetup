@@ -1,5 +1,5 @@
+use crate::setup::{Filter, FinishedRun, SummaryRow};
 use crate::tui::app::cursor::moved;
-use crate::tui::run::{Filter, FinishedRun, SummaryRow};
 
 /// The results of a run, and what the user looks at in them.
 #[derive(Debug, Clone)]

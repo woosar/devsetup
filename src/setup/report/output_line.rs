@@ -1,5 +1,5 @@
 use crate::output::LineKind;
-use crate::tui::tone::Tone;
+use crate::setup::tone::Tone;
 
 /// One line a step printed, kept for the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]

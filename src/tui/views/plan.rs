@@ -6,10 +6,8 @@ use ratatui::widgets::Paragraph;
 
 use crate::options::{RunMode, Track};
 use crate::runner::StepInfo;
+use crate::setup::{CheckState, Freshness, OptionValue, Plan, RunOption, StepChoice, Switch, Tone};
 use crate::tui::app::{App, Focus};
-use crate::tui::options::{OptionValue, RunOption, Switch};
-use crate::tui::plan::{CheckState, Freshness, Plan, StepChoice};
-use crate::tui::tone::Tone;
 use crate::tui::views::common::{self, PaneStyle, RowStyle, bold, cell, dim, fg};
 use crate::tui::views::detail;
 

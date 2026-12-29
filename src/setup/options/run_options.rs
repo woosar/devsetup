@@ -1,10 +1,10 @@
 use crate::options::palette::Palette;
 use crate::options::{RunMode, THEME_SLUGS};
-use crate::tui::options::option_value::Switch;
-use crate::tui::options::run_option::{OptionScope, RunOption};
-use crate::tui::options::text_kind::TextKind;
+use crate::setup::options::option_value::Switch;
+use crate::setup::options::run_option::{OptionScope, RunOption};
+use crate::setup::options::text_kind::TextKind;
 
-/// Every option the plan screen offers, in screen order.
+/// Every option of the plan, in the order it is shown.
 #[derive(Debug, Clone)]
 pub struct RunOptions(Vec<RunOption>);
 
@@ -60,6 +60,11 @@ impl RunOptions {
         self.0.len()
     }
 
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn get_mut(&mut self, index: usize) -> Option<&mut RunOption> {
         self.0.get_mut(index)
     }
@@ -90,7 +95,7 @@ impl RunOptions {
 mod tests {
     use super::*;
     use crate::options::CliArgs;
-    use crate::tui::options::{OptionChange, OptionValue};
+    use crate::setup::options::{OptionChange, OptionValue};
 
     const ASPIRE: usize = 5;
     const NODE_VERSION: usize = 9;

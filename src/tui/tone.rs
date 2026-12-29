@@ -1,4 +1,8 @@
+//! The colours of the text screen.
+
 use ratatui::style::Color;
+
+use crate::setup::Tone;
 
 pub const BG: Color = Color::Rgb(0x11, 0x1c, 0x18);
 pub const FG: Color = Color::Rgb(0xc1, 0xc4, 0x97);
@@ -11,22 +15,14 @@ pub const RED: Color = Color::Rgb(0xff, 0x7a, 0x6e);
 pub const SELECTED_BG: Color = Color::Rgb(0x1e, 0x3a, 0x30);
 pub const FAILED_BG: Color = Color::Rgb(0x3a, 0x1e, 0x1c);
 
-/// What a value means to the reader; every screen colours by tone, never by raw status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    Plain,
-    Ok,
-    Changed,
-    Update,
-    Install,
-    Fail,
-    Dim,
-    Running,
+/// The colour a tone has on the text screen.
+pub trait ToneColor {
+    #[must_use]
+    fn color(self) -> Color;
 }
 
-impl Tone {
-    #[must_use]
-    pub fn color(self) -> Color {
+impl ToneColor for Tone {
+    fn color(self) -> Color {
         match self {
             Tone::Plain => FG,
             Tone::Ok | Tone::Changed => GREEN,
@@ -34,30 +30,6 @@ impl Tone {
             Tone::Install | Tone::Running => ACCENT,
             Tone::Fail => RED,
             Tone::Dim => DIM,
-        }
-    }
-
-    /// The more alarming of two tones, for a step that holds several results.
-    #[must_use]
-    pub fn worst(self, other: Tone) -> Tone {
-        if other.rank() > self.rank() {
-            other
-        } else {
-            self
-        }
-    }
-
-    #[must_use]
-    fn rank(self) -> u8 {
-        match self {
-            Tone::Dim => 0,
-            Tone::Plain => 1,
-            Tone::Ok => 2,
-            Tone::Changed => 3,
-            Tone::Install => 4,
-            Tone::Update => 5,
-            Tone::Running => 6,
-            Tone::Fail => 7,
         }
     }
 }

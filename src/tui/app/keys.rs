@@ -1,9 +1,9 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
+use crate::setup::{OptionChange, OptionScope};
 use crate::step::Step;
 use crate::tui::app::cursor::moved;
 use crate::tui::app::{App, Effect, Focus, RestartQuestion, RunRequest, Screen};
-use crate::tui::options::{OptionChange, OptionScope};
 
 const ONLY_FLAG: &str = "--only";
 const PAGE: usize = 10;
@@ -18,7 +18,7 @@ impl App {
                 self.screen = detail_key(key.code, *first_line);
                 None
             }
-            Screen::Run(_) => {
+            Screen::Run { .. } => {
                 self.run_key(key.code);
                 None
             }
@@ -185,16 +185,16 @@ impl App {
     // run
 
     fn run_key(&mut self, code: KeyCode) {
-        let Screen::Run(run) = &mut self.screen else {
+        let Screen::Run { run, log } = &mut self.screen else {
             return;
         };
         match code {
-            KeyCode::Up | KeyCode::Char('k') => run.log_mut().scroll_by(-1),
-            KeyCode::Down | KeyCode::Char('j') => run.log_mut().scroll_by(1),
-            KeyCode::PageUp => run.log_mut().scroll_by(-(PAGE as isize)),
-            KeyCode::PageDown => run.log_mut().scroll_by(PAGE as isize),
-            KeyCode::Char('f') => run.log_mut().toggle_following(),
-            KeyCode::Tab => run.log_mut().toggle_range(),
+            KeyCode::Up | KeyCode::Char('k') => log.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => log.scroll_by(1),
+            KeyCode::PageUp => log.scroll_by(-(PAGE as isize)),
+            KeyCode::PageDown => log.scroll_by(PAGE as isize),
+            KeyCode::Char('f') => log.toggle_following(),
+            KeyCode::Tab => log.toggle_range(),
             KeyCode::Char('c') => {
                 run.cancel();
                 self.message = Some("cancelling after the current step".into());
@@ -336,7 +336,7 @@ mod tests {
         press(&mut app, KeyCode::Char('d'));
         let (args, _) = run_args(press(&mut app, KeyCode::Enter));
         assert_eq!(args, ["--dry-run", "--prerelease", "rust", "--skip", "git"]);
-        assert!(matches!(app.screen(), Screen::Run(_)));
+        assert!(matches!(app.screen(), Screen::Run { .. }));
     }
 
     #[test]
@@ -447,7 +447,7 @@ mod tests {
         assert!(matches!(app.screen(), Screen::Plan));
         assert!(app.message().is_some());
         run_args(Some(app.start_run(request)));
-        assert!(matches!(app.screen(), Screen::Run(_)));
+        assert!(matches!(app.screen(), Screen::Run { .. }));
     }
 
     #[cfg(windows)]

@@ -1,8 +1,8 @@
 use crate::output::Record;
+use crate::setup::report::output_line::OutputLine;
+use crate::setup::report::step_row::StepRow;
+use crate::setup::tone::Tone;
 use crate::step::Step;
-use crate::tui::report::output_line::OutputLine;
-use crate::tui::report::step_row::StepRow;
-use crate::tui::tone::Tone;
 
 /// Everything one step reported, in order.
 #[derive(Debug, Clone)]

@@ -1,5 +1,5 @@
 use crate::output::{Record, Status};
-use crate::tui::tone::Tone;
+use crate::setup::tone::Tone;
 
 const TARGET_VERSION_PREFIX: &str = "-> ";
 

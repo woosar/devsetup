@@ -8,6 +8,7 @@ mod cursor;
 mod effect;
 mod focus;
 mod keys;
+mod log_view;
 mod run_request;
 mod screen;
 mod stage;
@@ -16,15 +17,14 @@ mod summary;
 use crate::options::RunMode;
 use crate::options::palette::Palette;
 use crate::runner::{CancelToken, Outcome, StepInfo};
-use crate::tui::options::{Purpose, RunOptions};
-use crate::tui::plan::Plan;
-use crate::tui::run::ActiveRun;
+use crate::setup::{ActiveRun, Plan, Purpose, RunOptions};
 use crate::tui::session::Session;
 
 pub use app_event::AppEvent;
 pub use check_request::{CheckId, CheckRequest, CheckScope};
 pub use effect::Effect;
 pub use focus::Focus;
+pub use log_view::{LogRange, LogView};
 pub use run_request::RunRequest;
 pub use screen::Screen;
 pub use stage::Stage;
@@ -131,7 +131,7 @@ impl App {
         match &self.screen {
             Screen::Plan | Screen::Detail { .. } if self.plan.is_checking() => Stage::Check,
             Screen::Plan | Screen::Detail { .. } => Stage::Choose,
-            Screen::Run(_) => Stage::Install,
+            Screen::Run { .. } => Stage::Install,
             Screen::Summary(summary) => match summary.restart() {
                 RestartQuestion::Open => Stage::Restart,
                 RestartQuestion::Settled => Stage::Done,
@@ -166,7 +166,7 @@ impl App {
             }
             AppEvent::Listed { .. } | AppEvent::Check { .. } | AppEvent::Checked { .. } => {}
             AppEvent::Run(event) => {
-                if let Screen::Run(run) = &mut self.screen {
+                if let Screen::Run { run, .. } = &mut self.screen {
                     run.absorb(event);
                 }
             }
@@ -176,7 +176,7 @@ impl App {
 
     fn run_done(&mut self, result: Result<Outcome, String>) {
         self.screen = match std::mem::take(&mut self.screen) {
-            Screen::Run(run) => {
+            Screen::Run { run, .. } => {
                 let run = run.finish(result);
                 self.exit_code = run.exit_code();
                 Screen::Summary(Summary::new(run))
@@ -247,7 +247,10 @@ impl App {
         let (args, expected) = request.into_parts();
         let cancel = CancelToken::new();
         let run = ActiveRun::new(expected, self.options.mode(), cancel.clone());
-        self.screen = Screen::Run(run);
+        self.screen = Screen::Run {
+            run,
+            log: LogView::default(),
+        };
         Effect::Run { args, cancel }
     }
 }

@@ -4,11 +4,11 @@ use std::time::Duration;
 use crate::options::RunMode;
 use crate::output::Record;
 use crate::runner::Outcome;
+use crate::setup::report::StepReport;
+use crate::setup::run::filter::Filter;
+use crate::setup::run::run_steps::RunSteps;
+use crate::setup::tone::Tone;
 use crate::step::Step;
-use crate::tui::report::StepReport;
-use crate::tui::run::filter::Filter;
-use crate::tui::run::run_steps::RunSteps;
-use crate::tui::tone::Tone;
 
 /// A run that ended, with its results.
 #[derive(Debug, Clone)]

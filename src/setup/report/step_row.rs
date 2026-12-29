@@ -1,5 +1,5 @@
 use crate::output::Record;
-use crate::tui::tone::Tone;
+use crate::setup::tone::Tone;
 
 /// How the plan and run screens sum a step up in one row.
 #[derive(Debug, Clone, PartialEq, Eq)]
