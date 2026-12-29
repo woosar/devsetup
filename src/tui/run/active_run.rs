@@ -6,7 +6,6 @@ use crate::runner::{CancelToken, Outcome};
 use crate::step::Step;
 use crate::tui::report::{StepReport, StepReports};
 use crate::tui::run::finished_run::FinishedRun;
-use crate::tui::run::log_view::LogView;
 use crate::tui::run::run_steps::RunSteps;
 
 /// A run that is still going.
@@ -16,7 +15,6 @@ pub struct ActiveRun {
     mode: RunMode,
     started: Instant,
     cancel: CancelToken,
-    log: LogView,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +34,6 @@ impl ActiveRun {
             mode,
             started: Instant::now(),
             cancel,
-            log: LogView::default(),
         }
     }
 
@@ -52,15 +49,6 @@ impl ActiveRun {
     #[must_use]
     pub fn finish(self, result: Result<Outcome, String>) -> FinishedRun {
         FinishedRun::new(self.steps, self.mode, self.started.elapsed(), result)
-    }
-
-    #[must_use]
-    pub fn log(&self) -> &LogView {
-        &self.log
-    }
-
-    pub fn log_mut(&mut self) -> &mut LogView {
-        &mut self.log
     }
 
     #[must_use]

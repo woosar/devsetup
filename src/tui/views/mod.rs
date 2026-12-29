@@ -15,7 +15,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     match app.screen() {
         Screen::Plan => plan::draw(frame, app),
         Screen::Detail { first_line } => detail::draw(frame, app, *first_line),
-        Screen::Run(run) => run::draw(frame, app, run),
+        Screen::Run { run, log } => run::draw(frame, app, run, log),
         Screen::Summary(summary) => summary::draw(frame, app, summary),
     }
 }

@@ -175,7 +175,7 @@ fn guide(app: &App) -> String {
     };
     let failures = match app.screen() {
         Screen::Summary(summary) => summary.run().count(&[Tone::Fail]),
-        Screen::Plan | Screen::Detail { .. } | Screen::Run(_) => 0,
+        Screen::Plan | Screen::Detail { .. } | Screen::Run { .. } => 0,
     };
     match app.stage() {
         Stage::Check => format!("{welcome}Checking what is installed with a dry run; nothing changes yet."),

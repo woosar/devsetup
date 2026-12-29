@@ -1,3 +1,4 @@
+use crate::tui::app::log_view::LogView;
 use crate::tui::app::summary::Summary;
 use crate::tui::run::ActiveRun;
 
@@ -10,6 +11,9 @@ pub enum Screen {
     Detail {
         first_line: usize,
     },
-    Run(ActiveRun),
+    Run {
+        run: ActiveRun,
+        log: LogView,
+    },
     Summary(Summary),
 }

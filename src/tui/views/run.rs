@@ -4,16 +4,16 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Gauge, Paragraph};
 
-use crate::tui::app::App;
+use crate::tui::app::{App, LogRange, LogView};
 use crate::tui::report::StepReport;
-use crate::tui::run::{ActiveRun, LogRange, StepState};
+use crate::tui::run::{ActiveRun, StepState};
 use crate::tui::tone::{ACCENT, BORDER, SELECTED_BG, Tone};
 use crate::tui::views::common::{self, PaneStyle, bold, cell, dim, fg};
 
 const STEPS_WIDTH: u16 = 48;
 const NAME_WIDTH: usize = 18;
 
-pub fn draw(frame: &mut Frame, app: &App, run: &ActiveRun) {
+pub fn draw(frame: &mut Frame, app: &App, run: &ActiveRun, log: &LogView) {
     let [header, progress, body, keys] = Layout::vertical([
         Constraint::Length(common::HEADER_HEIGHT),
         Constraint::Length(3),
@@ -22,14 +22,15 @@ pub fn draw(frame: &mut Frame, app: &App, run: &ActiveRun) {
     ])
     .spacing(1)
     .areas(frame.area());
-    let [steps, log] = Layout::horizontal([Constraint::Length(STEPS_WIDTH), Constraint::Fill(1)])
-        .spacing(1)
-        .areas(body);
+    let [steps, log_area] =
+        Layout::horizontal([Constraint::Length(STEPS_WIDTH), Constraint::Fill(1)])
+            .spacing(1)
+            .areas(body);
 
     common::header(frame, header, app, common::platform_context(app));
     draw_progress(frame, progress, run);
     draw_steps(frame, steps, run, app.tick());
-    draw_log(frame, log, run);
+    draw_log(frame, log_area, run, log);
     common::keybar(
         frame,
         keys,
@@ -129,12 +130,12 @@ fn last_line(report: &StepReport) -> String {
         .to_string()
 }
 
-fn draw_log(frame: &mut Frame, area: Rect, run: &ActiveRun) {
-    let (title, lines) = match run.log().range() {
+fn draw_log(frame: &mut Frame, area: Rect, run: &ActiveRun, log: &LogView) {
+    let (title, lines) = match log.range() {
         LogRange::AllSteps => ("Log · all steps".to_string(), whole_log(run)),
         LogRange::CurrentStep => step_log(run),
     };
-    let first_line = run.log().first_line();
+    let first_line = log.first_line();
     let mode = match first_line {
         None => "following",
         Some(_) => "scrolled — f follows",
