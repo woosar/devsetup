@@ -26,8 +26,8 @@ impl Prepared {
         let mut programs = Programs::new(Arc::clone(&output), env.clone());
         if platform.is_linux() && programs.is_root() && env.is_started_by_sudo() {
             bail!(Refused::new(format!(
-                "do not run devsetup with sudo.\nIt installs most tools into your home directory and calls sudo itself where root is needed.\nRun it again as your normal user: devsetup {}",
-                std::env::args().skip(1).collect::<Vec<_>>().join(" ")
+                "do not run devsetup with sudo.\nIt installs most tools into your home directory and calls sudo itself where root is needed.\nRun it again as your normal user: {}",
+                args.command()
             )));
         }
 

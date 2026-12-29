@@ -166,6 +166,8 @@ impl TryFrom<CommandLine> for CliArgs {
             (line.no_kube_scaffold, OptionalPart::KubeScaffold),
         ];
         Ok(Self {
+            // Only known to `CliArgs::parse`, which fills it in.
+            given: Vec::new(),
             action: either(line.list, Action::List, Action::Run),
             selection: StepSelection::new(line.only, line.skip)?,
             mode: either(line.dry_run, RunMode::DryRun, RunMode::Apply),

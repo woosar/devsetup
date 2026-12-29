@@ -4,7 +4,7 @@ use std::time::Duration;
 use crate::options::RunMode;
 use crate::output::Record;
 use crate::runner::Outcome;
-use crate::setup::report::StepReport;
+use crate::setup::report::{StepReport, StepReports};
 use crate::setup::run::filter::Filter;
 use crate::setup::run::run_steps::RunSteps;
 use crate::setup::tone::Tone;
@@ -53,6 +53,12 @@ impl FinishedRun {
             elapsed,
             result,
         }
+    }
+
+    /// What each step that ran reported, also those without a result.
+    #[must_use]
+    pub fn reports(&self) -> &StepReports {
+        self.steps.reports()
     }
 
     #[must_use]

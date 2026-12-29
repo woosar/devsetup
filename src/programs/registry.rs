@@ -1,5 +1,7 @@
 use std::process::{Command, Stdio};
 
+use crate::programs::windowless::keep_windowless;
+
 /// Whose variables the registry key holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegistryScope {
@@ -14,7 +16,9 @@ pub fn registry_value(scope: RegistryScope, name: &str) -> Option<String> {
         }
         RegistryScope::User => r"HKCU\Environment",
     };
-    let output = Command::new("reg")
+    let mut command = Command::new("reg");
+    keep_windowless(&mut command);
+    let output = command
         .args(["query", key, "/v", name])
         .stdin(Stdio::null())
         .output()

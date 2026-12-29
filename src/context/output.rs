@@ -62,7 +62,8 @@ impl Context {
 
     /// Writes the transcript of this run into `dir` from now on.
     pub fn start_log(&self, dir: PathBuf, mode: &str) {
-        self.out.start_log(dir, mode, &self.platform.describe());
+        self.out
+            .start_log(dir, mode, &self.platform.describe(), &self.args.command());
     }
 
     #[must_use]

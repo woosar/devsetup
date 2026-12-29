@@ -8,9 +8,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
 use crate::options::RunMode;
+use crate::restart::Session;
 use crate::setup::{OutputLine, Tone};
 use crate::tui::app::{App, Screen, Stage};
-use crate::tui::session::Session;
 use crate::tui::tone::{ACCENT, BG, BORDER, DIM, FG, SELECTED_BG, ToneColor};
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];

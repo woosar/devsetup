@@ -150,6 +150,15 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_can_be_chosen_directly() {
+        let mut options = options();
+        options.0[THEME].choose("nord");
+        assert_eq!(options.args(Purpose::Run), ["--theme", "nord"]);
+        options.0[THEME].choose("solarized");
+        assert_eq!(options.args(Purpose::Run), ["--theme", "nord"]);
+    }
+
+    #[test]
     fn theme_starts_on_the_saved_one() {
         let saved = crate::options::palette::find("nord");
         let options = RunOptions::new(saved);

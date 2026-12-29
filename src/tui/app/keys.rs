@@ -271,9 +271,9 @@ mod tests {
 
     use super::*;
     use crate::output::{Event, Record, Status};
+    use crate::restart::Session;
     use crate::runner::{CancelToken, Listing, Outcome};
     use crate::tui::app::{AppEvent, CheckId, CheckScope};
-    use crate::tui::session::Session;
 
     fn press(app: &mut App, code: KeyCode) -> Option<Effect> {
         app.handle_key(KeyEvent::new(code, KeyModifiers::NONE))
