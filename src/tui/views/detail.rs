@@ -5,10 +5,8 @@ use ratatui::widgets::Paragraph;
 
 use crate::output::Record;
 use crate::runner::StepInfo;
+use crate::setup::{Plan, StepReport, Tone};
 use crate::tui::app::App;
-use crate::tui::plan::Plan;
-use crate::tui::report::StepReport;
-use crate::tui::tone::Tone;
 use crate::tui::views::common::{self, PaneStyle, bold, cell, dim, fg};
 
 const TOOL_WIDTH: usize = 22;

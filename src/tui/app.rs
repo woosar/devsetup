@@ -17,9 +17,7 @@ mod summary;
 use crate::options::RunMode;
 use crate::options::palette::Palette;
 use crate::runner::{CancelToken, Outcome, StepInfo};
-use crate::tui::options::{Purpose, RunOptions};
-use crate::tui::plan::Plan;
-use crate::tui::run::ActiveRun;
+use crate::setup::{ActiveRun, Plan, Purpose, RunOptions};
 use crate::tui::session::Session;
 
 pub use app_event::AppEvent;

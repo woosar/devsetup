@@ -3,10 +3,10 @@ use std::collections::BTreeSet;
 use crate::options::Track;
 use crate::output::Event;
 use crate::runner::{Listing, StepInfo};
+use crate::setup::plan::check_state::{CheckState, Freshness};
+use crate::setup::report::{StepReport, StepReports, StepRow};
+use crate::setup::tone::Tone;
 use crate::step::Step;
-use crate::tui::plan::check_state::{CheckState, Freshness};
-use crate::tui::report::{StepReport, StepReports, StepRow};
-use crate::tui::tone::Tone;
 
 /// The steps, what the last check said about each, which ones the user switched off and
 /// which ones follow prereleases.

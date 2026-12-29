@@ -1,7 +1,7 @@
-use crate::tui::options::option_value::{OptionValue, Switch};
-use crate::tui::options::text_kind::TextKind;
+use crate::setup::options::option_value::{OptionValue, Switch};
+use crate::setup::options::text_kind::TextKind;
 
-/// One option of the command line, as the screen offers it.
+/// One option of the command line, as an interface offers it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunOption {
     label: &'static str,

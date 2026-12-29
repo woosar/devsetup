@@ -1,4 +1,4 @@
-//! The options the screen offers, each one an option of the command line.
+//! The options an interface offers, each one an option of the command line.
 
 mod option_value;
 mod run_option;

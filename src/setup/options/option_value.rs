@@ -1,4 +1,4 @@
-use crate::tui::options::text_kind::TextKind;
+use crate::setup::options::text_kind::TextKind;
 
 /// An option's value, together with what it can be changed to.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 use crate::output::{Event, Record};
+use crate::setup::report::output_line::OutputLine;
+use crate::setup::report::step_report::StepReport;
 use crate::step::Step;
-use crate::tui::report::output_line::OutputLine;
-use crate::tui::report::step_report::StepReport;
 
 /// The reports of one check or run, in the order the steps ran.
 #[derive(Debug, Clone, Default)]

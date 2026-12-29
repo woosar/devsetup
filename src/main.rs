@@ -5,6 +5,7 @@ mod output;
 mod packages;
 mod programs;
 mod runner;
+mod setup;
 mod step;
 mod steps;
 mod system;

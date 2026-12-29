@@ -1,9 +1,9 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
+use crate::setup::{OptionChange, OptionScope};
 use crate::step::Step;
 use crate::tui::app::cursor::moved;
 use crate::tui::app::{App, Effect, Focus, RestartQuestion, RunRequest, Screen};
-use crate::tui::options::{OptionChange, OptionScope};
 
 const ONLY_FLAG: &str = "--only";
 const PAGE: usize = 10;

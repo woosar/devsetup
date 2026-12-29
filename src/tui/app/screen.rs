@@ -1,6 +1,6 @@
+use crate::setup::ActiveRun;
 use crate::tui::app::log_view::LogView;
 use crate::tui::app::summary::Summary;
-use crate::tui::run::ActiveRun;
 
 /// What is on the screen, with the state that only exists there.
 #[derive(Debug, Default)]

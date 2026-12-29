@@ -3,10 +3,10 @@ use std::time::{Duration, Instant};
 use crate::options::RunMode;
 use crate::output::Event;
 use crate::runner::{CancelToken, Outcome};
+use crate::setup::report::{StepReport, StepReports};
+use crate::setup::run::finished_run::FinishedRun;
+use crate::setup::run::run_steps::RunSteps;
 use crate::step::Step;
-use crate::tui::report::{StepReport, StepReports};
-use crate::tui::run::finished_run::FinishedRun;
-use crate::tui::run::run_steps::RunSteps;
 
 /// A run that is still going.
 #[derive(Debug)]

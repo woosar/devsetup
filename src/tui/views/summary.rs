@@ -4,9 +4,9 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Padding, Paragraph, Wrap};
 
+use crate::setup::{FinishedRun, SummaryRow, Tone};
 use crate::tui::app::{App, RestartQuestion, Summary};
-use crate::tui::run::{FinishedRun, SummaryRow};
-use crate::tui::tone::{ACCENT, BG, FAILED_BG, Tone};
+use crate::tui::tone::{ACCENT, BG, FAILED_BG};
 use crate::tui::views::common::{self, PaneStyle, RowStyle, bold, dim, fg};
 use crate::tui::views::detail;
 

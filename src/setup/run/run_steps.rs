@@ -1,6 +1,6 @@
 use crate::output::Event;
+use crate::setup::report::{StepReport, StepReports};
 use crate::step::Step;
-use crate::tui::report::{StepReport, StepReports};
 
 /// The steps of a run and what they reported so far.
 #[derive(Debug, Clone)]

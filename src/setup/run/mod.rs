@@ -1,4 +1,4 @@
-//! A run the screen started, while it goes on and after it ended.
+//! A run an interface started, while it goes on and after it ended.
 
 mod active_run;
 mod filter;

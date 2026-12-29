@@ -1,12 +1,8 @@
-//! The interactive screen. Each module only uses the ones below it: `terminal` is on top,
-//! then `views`, `app`, the parts of its state (`plan`, `options` and `run`), and at the
-//! bottom `report`, `session` and `tone`.
+//! The interactive screen in the terminal. Each module only uses the ones below it: `terminal`
+//! is on top, then `views`, then `app`, and at the bottom `session` and `tone`. The rules that
+//! the state in `app` follows are in `crate::setup`.
 
 mod app;
-mod options;
-mod plan;
-mod report;
-mod run;
 #[cfg(test)]
 mod screen_tests;
 mod session;

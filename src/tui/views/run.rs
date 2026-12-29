@@ -4,10 +4,9 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Gauge, Paragraph};
 
+use crate::setup::{ActiveRun, StepReport, StepState, Tone};
 use crate::tui::app::{App, LogRange, LogView};
-use crate::tui::report::StepReport;
-use crate::tui::run::{ActiveRun, StepState};
-use crate::tui::tone::{ACCENT, BORDER, SELECTED_BG, Tone};
+use crate::tui::tone::{ACCENT, BORDER, SELECTED_BG, ToneColor};
 use crate::tui::views::common::{self, PaneStyle, bold, cell, dim, fg};
 
 const STEPS_WIDTH: u16 = 48;
