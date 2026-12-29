@@ -35,6 +35,11 @@ impl StepReports {
     }
 
     #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[must_use]
     pub fn get(&self, index: usize) -> Option<&StepReport> {
         self.0.get(index)
     }

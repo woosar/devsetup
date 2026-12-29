@@ -11,8 +11,10 @@ mod report;
 mod run;
 mod tone;
 
-pub use options::{OptionChange, OptionScope, OptionValue, Purpose, RunOption, RunOptions, Switch};
+pub use options::{
+    OptionChange, OptionScope, OptionValue, Purpose, RunOption, RunOptions, Switch, TextKind,
+};
 pub use plan::{CheckState, Freshness, Plan, StepChoice};
-pub use report::{OutputLine, StepReport};
-pub use run::{ActiveRun, Filter, FinishedRun, StepState, SummaryRow};
+pub use report::{OutputLine, StepReport, StepReports, StepRow};
+pub use run::{ActiveRun, Filter, FinishedRun, RunSteps, StepState, SummaryRow};
 pub use tone::Tone;

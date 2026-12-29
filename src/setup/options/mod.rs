@@ -8,3 +8,4 @@ mod text_kind;
 pub use option_value::{OptionValue, Switch};
 pub use run_option::{OptionChange, OptionScope, RunOption};
 pub use run_options::{Purpose, RunOptions};
+pub use text_kind::TextKind;
