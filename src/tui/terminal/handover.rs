@@ -1,10 +1,10 @@
 //! Work that needs the real terminal, so the screen steps aside for it.
 
-use std::ffi::OsStr;
 use std::process::Command;
 
 use anyhow::Result;
 
+use crate::programs::new_shell;
 use crate::restart::{self, RESTART_DELAY_SECONDS, ResumeIn};
 use crate::runner;
 use crate::system::Environment;
@@ -31,7 +31,7 @@ pub fn run_plain(args: Vec<String>, env: &Environment) {
 
 pub fn open_shell(env: &Environment) {
     println!("starting a fresh shell; exit it to finish");
-    let _ = Command::new(env.shell().unwrap_or(OsStr::new("sh"))).status();
+    let _ = new_shell(env).status();
 }
 
 /// Registers devsetup to start again at the next sign-in, then restarts Windows.

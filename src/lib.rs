@@ -32,6 +32,9 @@ pub use runner::{CancelToken, Listing, Outcome, StepInfo, execute, listing};
 pub use step::{Step, UnknownStep};
 pub use system::{Environment, Platform};
 
+// A shell that finds what a run installed.
+pub use programs::new_shell;
+
 // The restart that WSL needs, and how a program came to start.
 pub use restart::{RESTART_DELAY_SECONDS, ResumeIn, Session, restart};
 
