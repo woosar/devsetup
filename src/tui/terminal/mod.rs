@@ -3,7 +3,6 @@
 
 mod event_loop;
 mod handover;
-mod resume;
 mod worker;
 
 pub use event_loop::run;

@@ -99,6 +99,12 @@ impl RunOption {
         self.label
     }
 
+    /// How it is spelled on the command line, which also tells it from the other options.
+    #[must_use]
+    pub fn spelling(&self) -> &'static str {
+        self.flag
+    }
+
     #[must_use]
     pub fn scope(&self) -> OptionScope {
         self.scope
@@ -141,6 +147,20 @@ impl RunOption {
             OptionValue::Flag { .. } | OptionValue::Choice { .. } => {}
         }
         Ok(())
+    }
+
+    /// Picks one of the choices of an option that has some; anything else changes nothing.
+    pub fn choose(&mut self, choice: &str) {
+        match &mut self.value {
+            OptionValue::Choice { choices, now, .. } => {
+                *now = choices
+                    .iter()
+                    .copied()
+                    .find(|offered| *offered == choice)
+                    .unwrap_or(*now);
+            }
+            OptionValue::Flag { .. } | OptionValue::Text { .. } => {}
+        }
     }
 
     /// The command-line words for it; nothing while it has its default.

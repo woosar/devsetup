@@ -1,0 +1,95 @@
+/* Dresses the shadcn components in the current theme.
+
+   The files in components/ui are left exactly as the shadcn CLI wrote them,
+   so `shadcn add` keeps working and every style preset keeps its shapes and
+   spacing. They already take the shadcn colors (background, primary, …) from
+   the theme; what they cannot know about are the extra tokens a theme brings —
+   gradients and inner highlights. This file adds those, finding the
+   components by the `data-slot` attribute every shadcn component carries.
+
+   The rules sit outside Tailwind's layers, so they win over the classes in the
+   components without !important. That also means they win over a className
+   you pass for the same property; reach for Tailwind's `!` (`bg-red-500!`)
+   when one instance has to look different.
+
+   Shadows are left alone while a control has focus or is invalid, because
+   that is where the components draw their focus and error rings. */
+
+/* -------------------------------------------------------------- buttons -- */
+[data-slot="button"][data-variant="default"] {
+  border-color: var(--button-border);
+  background-image: linear-gradient(
+    to bottom,
+    var(--button-from),
+    var(--button-to)
+  );
+}
+
+[data-slot="button"][data-variant="default"]:hover {
+  background-image: linear-gradient(
+    to bottom,
+    var(--button-hover-from),
+    var(--button-hover-to)
+  );
+}
+
+[data-slot="button"][data-variant="default"]:not(
+    :focus-visible,
+    [aria-invalid="true"]
+  ) {
+  box-shadow:
+    inset 0 1px 0 var(--highlight-strong),
+    0 1px 2px var(--shadow-color);
+}
+
+[data-slot="button"][data-variant="outline"] {
+  border-color: var(--button-outline-border);
+  background-color: var(--button-outline-bg);
+}
+
+[data-slot="button"][data-variant="outline"]:is(
+    :hover,
+    [aria-expanded="true"]
+  ) {
+  background-color: var(--button-outline-hover-bg);
+}
+
+[data-slot="button"][data-variant="outline"]:not(
+    :focus-visible,
+    [aria-invalid="true"]
+  ) {
+  box-shadow:
+    inset 0 1px 0 var(--highlight),
+    0 1px 2px var(--shadow-color);
+}
+
+/* --------------------------------------------------------- form fields -- */
+[data-slot="input"] {
+  background-color: var(--input-bg);
+}
+
+[data-slot="input"]:not(:focus-visible, [aria-invalid="true"]) {
+  box-shadow: inset 0 1px 2px var(--input-shadow);
+}
+
+/* Switches take the theme's pill shape. */
+:is([data-slot="switch"], [data-slot="switch-thumb"]) {
+  border-radius: var(--pill-radius);
+}
+
+/* ---------------------------------------------------- floating surfaces -- */
+:is(
+  [data-slot="popover-content"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"]
+) {
+  box-shadow:
+    0 0 0 1px var(--card-border),
+    inset 0 1px 0 var(--highlight),
+    0 18px 40px -20px var(--shadow-color);
+}
+
+/* The dimmed backdrop behind dialogs and sheets. */
+:is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"]) {
+  background-color: var(--overlay);
+}

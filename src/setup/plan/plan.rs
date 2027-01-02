@@ -206,7 +206,7 @@ impl Plan {
 
     fn row_without_report(&self) -> StepRow {
         match self.check {
-            CheckState::NotChecked => StepRow::note("not checked — r checks", Tone::Dim),
+            CheckState::NotChecked => StepRow::note("not checked", Tone::Dim),
             CheckState::Checking => StepRow::note("checking…", Tone::Running),
             CheckState::Done | CheckState::Failed(_) => StepRow::note("not reported", Tone::Dim),
         }

@@ -32,8 +32,9 @@ impl Reporter {
         }
     }
 
-    /// Creates `<dir>/devsetup_<timestamp>.log` and makes it the transcript of this run.
-    pub fn start_log(&self, dir: PathBuf, mode: &str, platform: &str) {
+    /// Creates `<dir>/devsetup_<timestamp>.log` and makes it the transcript of the run that
+    /// `command` starts.
+    pub fn start_log(&self, dir: PathBuf, mode: &str, platform: &str, command: &str) {
         let stamp = utc_timestamp("%Y-%m-%d_%H%M%S");
         let mut path = dir.join(format!("devsetup_{stamp}.log"));
         let mut suffix = 1;
@@ -42,11 +43,10 @@ impl Reporter {
             suffix += 1;
         }
         let header = format!(
-            "devsetup run {} UTC\nmode: {mode}\nplatform: {platform}\nuser: {}\ncommand: {}\n\
+            "devsetup run {} UTC\nmode: {mode}\nplatform: {platform}\nuser: {}\ncommand: {command}\n\
              (times are UTC; lines starting with '$' are background queries, not shown on screen)\n",
             utc_timestamp("%Y-%m-%d %H:%M:%S"),
             self.user,
-            std::env::args().collect::<Vec<_>>().join(" "),
         );
         if let Err(err) = fs::create_dir_all(&dir)
             .map_err(anyhow::Error::from)
@@ -283,12 +283,18 @@ mod tests {
             Arc::new(Output::new(OutputTarget::Channel(events))),
             &Environment::default(),
         );
-        out.start_log(dir.path().to_path_buf(), "dry run", "Test");
+        out.start_log(
+            dir.path().to_path_buf(),
+            "dry run",
+            "Test",
+            "devsetup --dry-run",
+        );
         out.ok("found");
         out.record("Git", Status::UpToDate, "2.51.0", "");
         let log = fs::read_to_string(out.log_file().unwrap()).unwrap();
 
         assert!(log.contains("mode: dry run\nplatform: Test\n"));
+        assert!(log.contains("command: devsetup --dry-run\n"));
         assert!(log.contains("    [ OK ] found\n"));
         assert!(log.ends_with("    = Git: UpToDate 2.51.0\n"));
     }

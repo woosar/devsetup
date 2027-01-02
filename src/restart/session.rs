@@ -1,11 +1,11 @@
-/// The only option the interactive screen takes; any other argument means the command line.
+/// The only option an interactive start takes; any other argument means the command line.
 const RESUME_FLAG: &str = "--resume";
 
-/// How this start of the interactive screen came about.
+/// How this start of an interface came about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Session {
     New,
-    /// Started by the restart that the screen scheduled: continue where the setup stopped.
+    /// Started by the restart that it scheduled: continue where the setup stopped.
     Resumed,
 }
 

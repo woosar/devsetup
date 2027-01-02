@@ -12,6 +12,7 @@ mod options;
 mod output;
 mod packages;
 mod programs;
+mod restart;
 mod runner;
 mod setup;
 mod step;
@@ -21,7 +22,7 @@ mod tui;
 
 // The `devsetup` command: its command line and its text screen.
 pub use runner::run as run_command_line;
-pub use tui::{Session, run as run_text_screen, wanted as text_screen_session};
+pub use tui::{run as run_text_screen, wanted as text_screen_session};
 
 // Listing, checking and running the steps. `CliArgs` is only parsed and passed on here; what
 // it holds is for the steps.
@@ -29,10 +30,13 @@ pub use options::CliArgs;
 pub use output::{Event, LineKind, OutputTarget, Record, Status};
 pub use runner::{CancelToken, Listing, Outcome, StepInfo, execute, listing};
 pub use step::{Step, UnknownStep};
-pub use system::Environment;
+pub use system::{Environment, Platform};
+
+// The restart that WSL needs, and how a program came to start.
+pub use restart::{RESTART_DELAY_SECONDS, ResumeIn, Session, restart};
 
 // The rules every interface follows, with the types they take and return.
-pub use options::palette::Palette;
+pub use options::palette::{PALETTES, Palette};
 pub use options::{RunMode, Track, saved_theme};
 pub use setup::{
     ActiveRun, CheckState, Filter, FinishedRun, Freshness, OptionChange, OptionScope, OptionValue,

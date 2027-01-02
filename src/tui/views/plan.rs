@@ -6,7 +6,9 @@ use ratatui::widgets::Paragraph;
 
 use crate::options::{RunMode, Track};
 use crate::runner::StepInfo;
-use crate::setup::{CheckState, Freshness, OptionValue, Plan, RunOption, StepChoice, Switch, Tone};
+use crate::setup::{
+    CheckState, Freshness, OptionValue, Plan, RunOption, StepChoice, StepRow, Switch, Tone,
+};
 use crate::tui::app::{App, Focus};
 use crate::tui::views::common::{self, PaneStyle, RowStyle, bold, cell, dim, fg};
 use crate::tui::views::detail;
@@ -143,9 +145,20 @@ fn step_row(plan: &Plan, step: &StepInfo, style: RowStyle) -> Line<'static> {
         ),
         Span::styled(cell(row.installed(), VERSION_WIDTH), dim()),
         Span::styled(cell(row.latest(), VERSION_WIDTH), text_style),
-        Span::styled(row.action().to_string(), fg(row.tone())),
+        Span::styled(action(plan, step, &row), fg(row.tone())),
     ])
     .style(style.style())
+}
+
+/// What the row says about the step, with the key that checks it if no check has run.
+fn action(plan: &Plan, step: &StepInfo, row: &StepRow) -> String {
+    let waits_for_check =
+        *plan.check() == CheckState::NotChecked && plan.choice(step) == StepChoice::Selected;
+    if waits_for_check {
+        format!("{} — r checks", row.action())
+    } else {
+        row.action().to_string()
+    }
 }
 
 fn prerelease_mark(plan: &Plan, step: &StepInfo) -> &'static str {

@@ -1,0 +1,152 @@
+use devsetup::{CheckState, Freshness, Plan, RunMode, Session, StepChoice, StepInfo, Tone};
+use serde::Serialize;
+
+use crate::dto::option_dto::OptionDto;
+use crate::dto::results_dto::ResultsDto;
+use crate::dto::run_dto::RunDto;
+use crate::dto::step_dto::StepDto;
+use crate::workspace::{Phase, Support, Workspace};
+
+/// Everything the window shows, except the lines the steps print.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceDto {
+    /// Why devsetup has no steps for this system, if it doesn't.
+    unsupported: Option<String>,
+    /// Whether the restart that WSL needed started the app.
+    resumed: bool,
+    platform: Option<String>,
+    check: CheckDto,
+    /// Options changed since the check, so it may no longer be right.
+    check_is_stale: bool,
+    steps: Vec<StepDto>,
+    counts: PlanCounts,
+    options: Vec<OptionDto>,
+    dry_run: bool,
+    /// The options that make the same run on the command line.
+    args: Vec<String>,
+    phase: PhaseDto,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+enum CheckDto {
+    NotChecked,
+    Checking {
+        /// The step it works on.
+        current: Option<&'static str>,
+        done: usize,
+        total: usize,
+    },
+    Done,
+    Failed {
+        error: String,
+    },
+}
+
+/// How many selected steps have to do what.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlanCounts {
+    selected: usize,
+    update: usize,
+    install: usize,
+    current: usize,
+    failed: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "name", rename_all = "camelCase")]
+enum PhaseDto {
+    Planning,
+    Running { run: RunDto },
+    Finished { results: ResultsDto },
+}
+
+impl From<&Workspace> for WorkspaceDto {
+    fn from(workspace: &Workspace) -> Self {
+        let plan = workspace.plan();
+        Self {
+            unsupported: match workspace.support() {
+                Support::Supported => None,
+                Support::Unsupported(reason) => Some(reason.clone()),
+            },
+            resumed: workspace.session() == Session::Resumed,
+            platform: plan.platform().map(str::to_string),
+            check: plan.into(),
+            check_is_stale: plan.freshness() == Freshness::OptionsChanged,
+            steps: plan
+                .steps()
+                .iter()
+                .map(|step| StepDto::new(plan, step))
+                .collect(),
+            counts: plan.into(),
+            options: workspace
+                .options()
+                .iter()
+                .filter_map(OptionDto::new)
+                .collect(),
+            dry_run: workspace.options().mode() == RunMode::DryRun,
+            args: workspace.plan_args(),
+            phase: workspace.phase().into(),
+        }
+    }
+}
+
+impl From<&Plan> for CheckDto {
+    fn from(plan: &Plan) -> Self {
+        match plan.check() {
+            CheckState::NotChecked => Self::NotChecked,
+            CheckState::Checking => Self::checking(plan),
+            CheckState::Done => Self::Done,
+            CheckState::Failed(error) => Self::Failed {
+                error: error.clone(),
+            },
+        }
+    }
+}
+
+impl CheckDto {
+    /// A check goes through the steps in order, so the last one that reported is still at work.
+    fn checking(plan: &Plan) -> Self {
+        let checked: Vec<&StepInfo> = plan
+            .steps()
+            .iter()
+            .filter(|step| plan.choice(step) != StepChoice::Off)
+            .collect();
+        let reported = checked.iter().filter(|step| plan.report(step).is_some());
+        Self::Checking {
+            current: reported.clone().next_back().map(|step| step.id().id()),
+            done: reported.count().saturating_sub(1),
+            total: checked.len(),
+        }
+    }
+}
+
+impl From<&Plan> for PlanCounts {
+    fn from(plan: &Plan) -> Self {
+        Self {
+            selected: plan.selected().len(),
+            update: plan.count(Tone::Update),
+            install: plan.count(Tone::Install),
+            current: plan.count(Tone::Ok),
+            failed: plan.count(Tone::Fail),
+        }
+    }
+}
+
+impl From<&Phase> for PhaseDto {
+    fn from(phase: &Phase) -> Self {
+        match phase {
+            Phase::Planning => Self::Planning,
+            Phase::Running {
+                run, cancel, mode, ..
+            } => Self::Running {
+                run: RunDto::new(run, *mode, cancel),
+            },
+            Phase::Finished(results) => Self::Finished {
+                results: results.into(),
+            },
+        }
+    }
+}

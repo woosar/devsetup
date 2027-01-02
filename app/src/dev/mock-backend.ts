@@ -1,0 +1,128 @@
+import { mockIPC } from "@tauri-apps/api/mocks"
+
+import { outputOf, PLAN, resultsOf, runStep, SCENES, STEPS } from "@/dev/scenes"
+import type { RunStep, Update, Workspace } from "@/lib/protocol"
+
+const LINE_MS = 60
+
+/**
+ * Answers the commands without Rust. It starts as the scene called `name`, and
+ * a run plays through without doing anything. `password` asks for one first
+ * (anything but "wrong" is right); `close` asks to quit during a run.
+ */
+export function play(name: string): void {
+  let workspace: Workspace = SCENES[name] ?? PLAN
+  let send: (update: Update) => void = () => undefined
+  let isCancelled = false
+
+  const show = (changes: Partial<Workspace>) => {
+    workspace = { ...workspace, ...changes }
+    send({ kind: "workspace", workspace })
+  }
+
+  // Development connects twice, but there is only one run.
+  let isRunning = false
+
+  const run = async () => {
+    if (isRunning) {
+      return
+    }
+    isRunning = true
+    const started = performance.now()
+    const states: RunStep[] = STEPS.map((step) => runStep(step, "queued"))
+    const showRun = (done: number, current: string) =>
+      show({
+        phase: {
+          name: "running",
+          run: {
+            dryRun: false,
+            steps: [...states],
+            done,
+            current,
+            elapsedMs: performance.now() - started,
+            cancelling: isCancelled,
+          },
+        },
+      })
+    isCancelled = false
+    send({ kind: "linesCleared", source: "run" })
+    for (const [index, step] of STEPS.entries()) {
+      if (isCancelled) {
+        STEPS.slice(index).forEach((missed, offset) => {
+          states[index + offset] = runStep(missed, "missed")
+        })
+        break
+      }
+      for (const line of outputOf(step)) {
+        states[index] = { ...runStep(step, "running"), action: line.text }
+        send({ kind: "lines", source: "run", step: step.id, lines: [line] })
+        showRun(index, step.id)
+        await new Promise((resolve) => setTimeout(resolve, LINE_MS))
+      }
+      states[index] = runStep(
+        step,
+        step.id === "dotnet" ? "failed" : "done",
+        step.id === "dotnet" ? ["winget exited with code 1603"] : []
+      )
+      if (name === "close" && index === 1) {
+        send({ kind: "closeRequested" })
+      }
+    }
+    isRunning = false
+    show({
+      phase: { name: "finished", results: resultsOf(states, isCancelled) },
+    })
+  }
+
+  const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
+    connect: ({ updates }) => {
+      const channel = updates as { onmessage: (update: Update) => void }
+      send = (update) => channel.onmessage(update)
+      show({})
+      if (name === "running" || name === "close") {
+        void run()
+      }
+    },
+    request_run: () => {
+      if (name === "password") {
+        return "passwordNeeded"
+      }
+      void run()
+      return "started"
+    },
+    confirm_password: async ({ password }) => {
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      if (password === "wrong") {
+        throw "That password is wrong."
+      }
+      void run()
+    },
+    cancel_run: () => {
+      isCancelled = true
+    },
+    back_to_plan: () => show({ phase: { name: "planning" } }),
+    restart_windows: () => {
+      if (workspace.phase.name === "finished") {
+        const results = {
+          ...workspace.phase.results,
+          restart: "scheduled" as const,
+        }
+        show({ phase: { name: "finished", results } })
+      }
+    },
+    postpone_restart: () => {
+      if (workspace.phase.name === "finished") {
+        const results = {
+          ...workspace.phase.results,
+          restart: "settled" as const,
+        }
+        show({ phase: { name: "finished", results } })
+      }
+    },
+    terminal_themes: () => [],
+  }
+
+  mockIPC((command, args) =>
+    answers[command]?.((args ?? {}) as Record<string, unknown>)
+  )
+}

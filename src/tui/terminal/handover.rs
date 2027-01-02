@@ -5,9 +5,9 @@ use std::process::Command;
 
 use anyhow::Result;
 
+use crate::restart::{self, RESTART_DELAY_SECONDS, ResumeIn};
 use crate::runner;
 use crate::system::Environment;
-use crate::tui::terminal::resume;
 
 /// apt and chsh run through sudo; asking once up front keeps the password prompt out of
 /// the live screen, which could not take the input.
@@ -36,11 +36,9 @@ pub fn open_shell(env: &Environment) {
 
 /// Registers devsetup to start again at the next sign-in, then restarts Windows.
 pub fn restart(env: &Environment) -> Result<()> {
-    resume::register(env)?;
-    resume::schedule_restart()?;
+    restart::restart(env, ResumeIn::Terminal)?;
     println!(
-        "Windows restarts in {} seconds; devsetup opens again after you sign in.",
-        resume::RESTART_DELAY_SECONDS
+        "Windows restarts in {RESTART_DELAY_SECONDS} seconds; devsetup opens again after you sign in."
     );
     println!("To stop the restart: shutdown /a");
     Ok(())

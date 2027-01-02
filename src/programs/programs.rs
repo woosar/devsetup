@@ -9,6 +9,7 @@ use anyhow::{Context as _, Result};
 use crate::output::{Output, Reporter};
 use crate::programs::CommandOutput;
 use crate::programs::registry::{RegistryScope, registry_env, registry_value};
+use crate::programs::windowless::keep_windowless;
 use crate::system::{Environment, Platform, Version};
 
 /// Finds and runs programs, with the search path and the environment every one of them gets.
@@ -43,6 +44,7 @@ impl Programs {
 
     fn command(&self, program: &Path) -> Command {
         let mut command = Command::new(program);
+        keep_windowless(&mut command);
         if let Some(path) = &self.search_path {
             command.env("PATH", path);
         }

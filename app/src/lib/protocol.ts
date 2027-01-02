@@ -1,0 +1,155 @@
+/**
+ * What Rust tells the window, and what the window asks for. Each type mirrors
+ * one in src-tauri/src/dto/; the Rust side owns the meaning.
+ */
+
+/** What a value means to the reader. Colours follow from it, never from texts. */
+export type Tone =
+  "plain" | "ok" | "changed" | "update" | "install" | "fail" | "dim" | "running"
+
+export type StepGroup = "base" | "shell" | "languages" | "containers"
+
+/** A line a step printed, with the marker the console shows in front of it. */
+export interface Line {
+  marker: string
+  markerTone: Tone
+  text: string
+  tone: Tone
+}
+
+/** The outcome of one tool. */
+export interface ToolRecord {
+  tool: string
+  action: string
+  tone: Tone
+  installed: string
+  latest: string
+  note: string
+}
+
+/** A step as the plan shows it. */
+export interface Step {
+  id: string
+  label: string
+  group: StepGroup
+  choice: "selected" | "deselected" | "off"
+  /** null if the step only has stable releases. */
+  track: "stable" | "prerelease" | null
+  installed: string
+  latest: string
+  action: string
+  tone: Tone
+  records: ToolRecord[]
+}
+
+/** A step of a run, while it goes on and in its results. */
+export interface RunStep {
+  id: string
+  state: "queued" | "running" | "done" | "failed" | "missed"
+  installed: string
+  latest: string
+  action: string
+  tone: Tone
+  records: ToolRecord[]
+  failures: string[]
+}
+
+export type OptionValue =
+  | { kind: "flag"; on: boolean }
+  | { kind: "text"; default: string; now: string }
+  | { kind: "choice"; choices: string[]; now: string }
+
+export interface RunOption {
+  /** How the command line spells it, which also names it here. */
+  id: string
+  label: string
+  /** The step it belongs to; null for an option of the whole run. */
+  step: string | null
+  value: OptionValue
+}
+
+export type OptionEdit =
+  | { kind: "flip" }
+  | { kind: "text"; text: string }
+  | { kind: "choose"; choice: string }
+
+export type Check =
+  | { state: "notChecked" }
+  | { state: "checking"; current: string | null; done: number; total: number }
+  | { state: "done" }
+  | { state: "failed"; error: string }
+
+export interface PlanCounts {
+  selected: number
+  update: number
+  install: number
+  current: number
+  failed: number
+}
+
+export interface Run {
+  dryRun: boolean
+  steps: RunStep[]
+  done: number
+  current: string | null
+  elapsedMs: number
+  cancelling: boolean
+}
+
+export interface Results {
+  dryRun: boolean
+  steps: RunStep[]
+  counts: { changed: number; failed: number; current: number; skipped: number }
+  elapsedMs: number
+  exitCode: number
+  /** Why devsetup could not run at all. */
+  error: string | null
+  cancelled: boolean
+  canRetry: boolean
+  followUps: string[]
+  log: string | null
+  restart: "open" | "scheduled" | "settled"
+  /** How long Windows waits before a restart. */
+  restartDelaySeconds: string
+}
+
+export type Phase =
+  | { name: "planning" }
+  | { name: "running"; run: Run }
+  | { name: "finished"; results: Results }
+
+export interface Workspace {
+  unsupported: string | null
+  resumed: boolean
+  platform: string | null
+  check: Check
+  checkIsStale: boolean
+  steps: Step[]
+  counts: PlanCounts
+  options: RunOption[]
+  dryRun: boolean
+  args: string[]
+  phase: Phase
+}
+
+export type Source = "check" | "run"
+
+export type Update =
+  | { kind: "workspace"; workspace: Workspace }
+  | { kind: "lines"; source: Source; step: string; lines: Line[] }
+  | { kind: "linesCleared"; source: Source }
+  | { kind: "closeRequested" }
+
+export type RunScope = "selected" | "failed"
+export type RunStart = "started" | "passwordNeeded"
+
+/** A theme devsetup can give the terminals. */
+export interface TerminalTheme {
+  slug: string
+  name: string
+  background: string
+  foreground: string
+  cursor: string
+  /** The 16 ANSI colours in order. */
+  ansi: string[]
+}

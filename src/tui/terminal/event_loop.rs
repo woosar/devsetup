@@ -7,9 +7,9 @@ use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event as TerminalEvent, KeyEvent, KeyEventKind};
 
 use crate::options::saved_theme;
+use crate::restart::Session;
 use crate::system::Environment;
 use crate::tui::app::{App, AppEvent, Effect};
-use crate::tui::session::Session;
 use crate::tui::terminal::{handover, worker};
 use crate::tui::views;
 

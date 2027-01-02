@@ -18,6 +18,8 @@ use crate::system::{Environment, Version};
 /// What one start of devsetup should do, read from the command line once.
 #[derive(Debug, Clone)]
 pub struct CliArgs {
+    /// The options as they were given.
+    given: Vec<String>,
     action: Action,
     selection: StepSelection,
     mode: RunMode,
@@ -44,11 +46,23 @@ impl CliArgs {
 
     /// Returns `None` when help was requested.
     pub fn parse(args: Vec<String>) -> Result<Option<Self>> {
-        match CommandLine::try_parse_from(args) {
-            Ok(line) => Ok(Some(line.try_into()?)),
+        match CommandLine::try_parse_from(&args) {
+            Ok(line) => Ok(Some(Self {
+                given: args,
+                ..line.try_into()?
+            })),
             Err(err) if err.kind() == ErrorKind::DisplayHelp => Ok(None),
             Err(err) => Err(anyhow!(first_paragraph(&err.to_string()))),
         }
+    }
+
+    /// The command line that gives these options, for messages and the run log.
+    #[must_use]
+    pub fn command(&self) -> String {
+        std::iter::once("devsetup")
+            .chain(self.given.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     #[must_use]
@@ -180,6 +194,13 @@ mod tests {
         assert_eq!(args.min_protoc().as_str(), "33.0");
         assert_eq!(*args.log(), LogTarget::DefaultDir);
         assert_eq!(args.palette(&Environment::default()).slug(), "osaka-jade");
+    }
+
+    #[test]
+    fn the_command_repeats_the_given_options() {
+        assert_eq!(parse(&[]).command(), "devsetup");
+        let args = parse(&["--dry-run", "--only", "git"]);
+        assert_eq!(args.command(), "devsetup --dry-run --only git");
     }
 
     #[test]

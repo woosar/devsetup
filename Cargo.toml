@@ -1,6 +1,15 @@
+[workspace]
+members = ["app/src-tauri"]
+# The desktop app is only built on request (`-p devsetup-app`), because it needs the frontend
+# and, on Linux, WebKit.
+default-members = ["."]
+
+[workspace.package]
+version = "0.2.2"
+
 [package]
 name = "devsetup"
-version = "0.2.2"
+version.workspace = true
 edition = "2024"
 
 [dependencies]

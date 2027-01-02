@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>devsetup</title>
+    <script>
+      // Wear the stored theme before the first paint, so the page does not
+      // flash in the default one. Repeats the keys and the default from
+      // src/lib/themes.ts and src/components/theme-provider.tsx.
+      ;(function () {
+        var root = document.documentElement
+        try {
+          var palette = localStorage.getItem("palette")
+          var theme = localStorage.getItem("theme")
+          var palettes = [
+            "github",
+            "jade",
+            "tokyonight",
+            "catppuccin",
+            "gruvbox-material",
+            "nordfox",
+            "rose-pine",
+          ]
+          var darkOnly = ["nordfox"]
+          if (palettes.indexOf(palette) < 0) palette = "github"
+          root.dataset.theme = palette
+          var dark =
+            darkOnly.indexOf(palette) >= 0 ||
+            (theme === "system"
+              ? window.matchMedia("(prefers-color-scheme: dark)").matches
+              : theme !== "light")
+          root.classList.add(dark ? "dark" : "light")
+        } catch (error) {
+          root.dataset.theme = "github"
+        }
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

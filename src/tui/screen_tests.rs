@@ -14,11 +14,11 @@ use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::output::{Event, LineKind, Record, Status};
+use crate::restart::Session;
 use crate::runner::{Listing, Outcome};
 use crate::step::Step;
 use crate::system::Environment;
 use crate::tui::app::{App, AppEvent, CheckId, Effect};
-use crate::tui::session::Session;
 use crate::tui::tone::{ACCENT, FAILED_BG, SELECTED_BG};
 use crate::tui::views;
 
