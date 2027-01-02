@@ -13,6 +13,7 @@ const STEP_NAMES: Record<string, string> = {
   dotnet: ".NET SDK",
   protobuf: "Protocol Buffers",
   node: "Node.js",
+  tauri: "Tauri CLI",
   wsl: "WSL",
   podman: "Podman",
   "podman-desktop": "Podman Desktop",

@@ -152,7 +152,7 @@ fn install_nvm(ctx: &mut Context, dir: &Path, tag: &str, status: Status) -> Resu
 
 fn ensure_node(ctx: &mut Context, dir: &Path) -> Result<NodeHealth> {
     ctx.phase(&format!("Node ({}) via nvm", ctx.args().node()));
-    let target = NodeTarget::resolve(ctx);
+    let target = NodeTarget::resolve(ctx)?;
     ctx.info(&format!("Target Node version: {target}"));
     let active = nvm_version(ctx, dir, "nvm version default");
     ctx.info(&format!(

@@ -96,8 +96,12 @@ pub struct CommandLine {
     )]
     prerelease: Option<PrereleaseSteps>,
 
-    /// 'latest' (default), 'lts' or an exact version like 22.14.0
-    #[arg(long, value_name = "v")]
+    #[arg(
+        long,
+        value_name = "v",
+        help = "'latest' (default), 'lts', the newest release of a line like\n\
+                22 or 22.14, or an exact version like 22.14.0"
+    )]
     node_version: Option<NodeRequest>,
 
     #[arg(

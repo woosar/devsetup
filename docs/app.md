@@ -2,7 +2,7 @@
 
 `app/` holds devsetup as a desktop app: a window built with React in `app/src`, on a Rust backend in `app/src-tauri` that uses the `devsetup` library. The backend owns the plan, the options and the run. The window only shows them and keeps what you are looking at.
 
-Run the commands on this page from `app/`. You need [pnpm](https://pnpm.io) and Tauri's [prerequisites](https://v2.tauri.app/start/prerequisites/).
+Run the commands on this page from `app/`. You need [pnpm](https://pnpm.io) and Tauri's [prerequisites](https://v2.tauri.app/start/prerequisites/). `devsetup --only node,rust,tauri` installs all of them on Linux; on Windows add `build`.
 
 ## Develop
 

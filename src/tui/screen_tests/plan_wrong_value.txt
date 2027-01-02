@@ -24,7 +24,7 @@
  │                                                                                                 │ │[x] corepack + pnpm                                       │
  │                                                                                                 │ │[x] zsh login shell · linux                               │
  │                                                                                                 │ │[x] kube scaffold contexts                                │
->│                                                                                                 │ │    node version                22█                       │
+>│                                                                                                 │ │    node version                22.x█                     │
  │                                                                                                 │ │    dotnet channel              ‹ latest ›                │
  │                                                                                                 │ │    min protoc                  ‹ 33.0 ›                  │
  │                                                                                                 │ │    terminal theme              ‹ osaka-jade ›            │
@@ -37,4 +37,4 @@
  │$ devsetup                                                                                                                                                    │
  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
- [type] value  [enter] save  [esc] cancel                                                                    use 'latest', 'lts' or an exact version like 22.14.0
+ [type] value  [enter] save  [esc] cancel                                                 use 'latest', 'lts', a line like 22 or 22.14, or a version like 22.14.0

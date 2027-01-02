@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn wrong_values_are_rejected_in_one_line_with_a_hint() {
         for (option, value, hint) in [
-            ("--node-version", "22", "'latest', 'lts'"),
+            ("--node-version", "22.x", "'latest', 'lts'"),
             ("--dotnet-channel", "10.0.1xx", "a major version"),
             ("--min-protoc", "new", "not a version"),
             ("--theme", "solarized", "choose one of: osaka-jade"),

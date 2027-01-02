@@ -6,10 +6,12 @@ use anyhow::{Context as _, Result};
 use crate::context::Context;
 use crate::options::palette::{self, Palette};
 use crate::output::Status;
+use crate::programs::CommandOutput;
 use crate::steps::shell::theme::terminals::Emulator;
 use crate::steps::shell::theme::windows;
 
 const OMARCHY_SET: &str = "omarchy-theme-set";
+const OMARCHY_LIST: &str = "omarchy-theme-list";
 const OMARCHY_CURRENT: &str = ".local/state/omarchy/current/theme.name";
 pub fn label(ctx: &Context) -> String {
     format!("Terminal theme ({})", ctx.args().palette(ctx.env()).name())
@@ -22,9 +24,25 @@ const EXE_FILE: &str = "exe";
 /// shell theme file in `~/.config/devsetup` that PowerShell (`theme.ps1`) or zsh/bash
 /// (`theme.sh`) load at start-up and that recolours whatever terminal they run in; plus
 /// Windows Terminal and the classic console on Windows; on Linux the whole Omarchy desktop,
-/// or else the terminal devsetup runs in.
+/// or else the terminal devsetup runs in. Nothing changes if Omarchy doesn't have the theme, so
+/// that the desktop and the shells keep matching.
 pub fn run(ctx: &mut Context) -> Result<()> {
     let palette = ctx.args().palette(ctx.env());
+    if ctx.find(OMARCHY_SET).is_some() && !omarchy_has(ctx, palette) {
+        ctx.phase("Omarchy desktop theme");
+        ctx.skip(&format!(
+            "this Omarchy has no theme {}; desktop and shells keep their colours",
+            palette.name()
+        ));
+        ctx.info("`devsetup --theme <name>` picks another one.");
+        ctx.record(
+            "Omarchy theme",
+            Status::Skipped,
+            "",
+            &format!("Omarchy has no {}", palette.slug()),
+        );
+        return Ok(());
+    }
     ctx.phase("Shell theme file");
     shell_theme(ctx, palette)?;
     if ctx.platform().is_windows() {
@@ -126,6 +144,22 @@ fn write_generated(ctx: &mut Context, tool: &str, path: &Path, content: &str) ->
     Ok(())
 }
 
+/// Whether Omarchy has a theme of the same name. Assumes so if it can't be asked.
+fn omarchy_has(ctx: &Context, palette: &Palette) -> bool {
+    ctx.capture(OMARCHY_LIST, &["--folders"])
+        .filter(CommandOutput::success)
+        .is_none_or(|list| lists_theme(list.stdout(), palette.slug()))
+}
+
+/// Older Omarchy versions list `Tokyo Night` instead of `tokyo-night`.
+#[must_use]
+fn lists_theme(list: &str, slug: &str) -> bool {
+    list.trim().is_empty()
+        || list
+            .lines()
+            .any(|name| name.trim().to_lowercase().replace(' ', "-") == slug)
+}
+
 /// Omarchy themes every app from one palette; its own theme of the same name is the source
 /// of this one, so devsetup switches to it instead of editing the generated terminal files.
 fn omarchy(ctx: &mut Context, palette: &Palette) -> Result<()> {
@@ -156,4 +190,22 @@ fn omarchy(ctx: &mut Context, palette: &Palette) -> Result<()> {
     };
     ctx.record("Omarchy theme", status, palette.slug(), &was);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_theme_is_found_in_both_kinds_of_lists() {
+        for list in ["nord\ntokyo-night\n", "Nord\nTokyo Night\n"] {
+            assert!(lists_theme(list, "tokyo-night"));
+            assert!(!lists_theme(list, "osaka-jade"));
+        }
+    }
+
+    #[test]
+    fn an_empty_list_says_nothing_about_a_theme() {
+        assert!(lists_theme("", "osaka-jade"));
+    }
 }
