@@ -393,9 +393,9 @@ mod tests {
         (0..9).for_each(|_| drop(press(&mut app, KeyCode::Down)));
         press(&mut app, KeyCode::Enter);
         (0..6).for_each(|_| drop(press(&mut app, KeyCode::Backspace)));
-        press(&mut app, KeyCode::Char('2'));
+        press(&mut app, KeyCode::Char('x'));
         press(&mut app, KeyCode::Enter);
-        assert_eq!(*app.focus(), Focus::Editing("2".into()));
+        assert_eq!(*app.focus(), Focus::Editing("x".into()));
         assert!(app.message().is_some_and(|text| text.contains("'lts'")));
         assert!(app.plan_args().is_empty());
 

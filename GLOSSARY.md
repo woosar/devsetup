@@ -28,6 +28,10 @@ _Avoid_: result, entry
 Something a run reports while it works: a step that starts, a line of output or a record.
 _Avoid_: message, notification
 
+**Line**:
+The releases of Node that share a major version, such as 22, or a minor version, such as 22.14. Asking for a line means its newest release.
+_Avoid_: series, branch
+
 **Track**:
 Which releases a step follows: the stable ones, or prereleases too. Each step that offers prereleases has its own.
 _Avoid_: channel (that is a .NET major version), release type

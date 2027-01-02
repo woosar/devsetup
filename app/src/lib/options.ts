@@ -51,7 +51,7 @@ const OPTION_TEXTS: Record<string, OptionText> = {
   },
   "--node-version": {
     title: "Version",
-    hint: "latest, lts or an exact version such as 22.14.0.",
+    hint: "latest, lts, a line such as 22 or 22.14, or an exact version such as 22.14.0.",
   },
   "--dotnet-channel": {
     title: "Major version",

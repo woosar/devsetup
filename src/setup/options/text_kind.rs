@@ -43,6 +43,7 @@ mod tests {
     fn accepts_what_the_command_line_accepts() {
         for (kind, text) in [
             (TextKind::NodeVersion, "lts"),
+            (TextKind::NodeVersion, "22"),
             (TextKind::NodeVersion, "22.14.0"),
             (TextKind::DotNetChannel, "10"),
             (TextKind::Version, "34.0"),
@@ -57,7 +58,7 @@ mod tests {
     #[test]
     fn says_what_is_wrong() {
         for (kind, text, hint) in [
-            (TextKind::NodeVersion, "22", "'latest', 'lts'"),
+            (TextKind::NodeVersion, "22.x", "'latest', 'lts'"),
             (TextKind::DotNetChannel, "10.0.1xx", "a major version"),
             (TextKind::Version, "new", "not a version"),
         ] {

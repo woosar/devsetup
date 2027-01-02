@@ -137,7 +137,7 @@ fn nvm_version(ctx: &Context) -> String {
 
 fn ensure_node(ctx: &mut Context, elevation: Elevation) -> Result<Progress> {
     ctx.phase(&format!("Node ({}) via nvm", ctx.args().node()));
-    let target = resolve_target(ctx);
+    let target = resolve_target(ctx)?;
     let installed = nvm_windows_installed(ctx);
     let active = nvm_windows_active(ctx);
     if !installed.is_empty() {
@@ -180,8 +180,8 @@ fn ensure_node(ctx: &mut Context, elevation: Elevation) -> Result<Progress> {
     Ok(Progress::Continue)
 }
 
-fn resolve_target(ctx: &Context) -> NodeTarget {
-    let target = NodeTarget::resolve(ctx);
+fn resolve_target(ctx: &Context) -> Result<NodeTarget> {
+    let target = NodeTarget::resolve(ctx)?;
     match &target {
         NodeTarget::Release(version) => {
             ctx.info(&format!("Newest matching Node release: {version}"))
@@ -190,7 +190,7 @@ fn resolve_target(ctx: &Context) -> NodeTarget {
             ctx.warn("Could not reach nodejs.org; letting nvm resolve the version itself.")
         }
     }
-    target
+    Ok(target)
 }
 
 fn switch_node(
@@ -211,8 +211,9 @@ fn switch_node(
     ctx.capture("nvm", &["on"]);
     let wanted = match target {
         NodeTarget::Release(_) => target,
-        NodeTarget::Unresolved(_) => nvm_windows_installed(ctx)
+        NodeTarget::Unresolved(ref request) => nvm_windows_installed(ctx)
             .into_iter()
+            .filter(|version| request.allows(version))
             .max()
             .map_or(target, NodeTarget::Release),
     };

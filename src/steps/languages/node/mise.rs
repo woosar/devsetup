@@ -18,7 +18,7 @@ pub fn run_mise(ctx: &mut Context) -> Result<()> {
         active.as_ref().map_or("none", Version::as_str)
     ));
 
-    let target = NodeTarget::resolve(ctx);
+    let target = NodeTarget::resolve(ctx)?;
     ctx.info(&format!("Target Node version: {target}"));
     let command = format!("mise use -g node@{target}");
     match settle_node(ctx, active.as_ref(), &target, &command) {
