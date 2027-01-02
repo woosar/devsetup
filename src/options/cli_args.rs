@@ -6,6 +6,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 
 use crate::options::cli_args::command_line::CommandLine;
+use crate::options::command_text::command_text;
 use crate::options::modes::{
     Action, ConfigFiles, Downloads, LogTarget, OptionalPart, RunMode, SystemUpgrade, Updates,
 };
@@ -59,10 +60,7 @@ impl CliArgs {
     /// The command line that gives these options, for messages and the run log.
     #[must_use]
     pub fn command(&self) -> String {
-        std::iter::once("devsetup")
-            .chain(self.given.iter().map(String::as_str))
-            .collect::<Vec<_>>()
-            .join(" ")
+        command_text(&self.given)
     }
 
     #[must_use]

@@ -69,7 +69,8 @@ impl StepReport {
 
     #[must_use]
     pub fn row(&self) -> StepRow {
-        StepRow::from_records(&self.records).unwrap_or_else(|| self.row_from_lines())
+        StepRow::from_records(&self.records, self.id.main_tool())
+            .unwrap_or_else(|| self.row_from_lines())
     }
 
     fn row_from_lines(&self) -> StepRow {
@@ -107,6 +108,26 @@ mod tests {
         assert_eq!(row.action(), "update");
         assert_eq!(row.installed(), "0.11.32");
         assert_eq!(row.tone(), Tone::Update);
+    }
+
+    #[test]
+    fn the_node_row_shows_node_and_not_its_version_manager() {
+        let mut report = StepReport::new(Step::Node, "Node latest via nvm".into());
+        let nvm = Record::new("nvm", Status::UpToDate, "1.2.2", "");
+        report.add_record(nvm.clone());
+        report.add_record(Record::new(
+            "Node",
+            Status::WouldUpdate,
+            "24.1.0",
+            "-> 26.15.1",
+        ));
+        assert_eq!(report.row().installed(), "24.1.0");
+        assert_eq!(report.row().latest(), "26.15.1");
+
+        let mut without_node = StepReport::new(Step::Node, "Node latest via nvm".into());
+        without_node.add_record(nvm);
+        without_node.add_record(Record::new("pnpm", Status::UpToDate, "12.1.0", ""));
+        assert_eq!(without_node.row().installed(), "1.2.2");
     }
 
     #[test]

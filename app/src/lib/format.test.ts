@@ -1,13 +1,6 @@
 import { expect, test } from "vitest"
 
-import { commandLine, formatElapsed, plural } from "@/lib/format"
-
-test("the command quotes what a shell would split", () => {
-  expect(commandLine([])).toBe("devsetup")
-  expect(commandLine(["--log-dir", "C:\\my logs", "--only", "git,uv"])).toBe(
-    'devsetup --log-dir "C:\\my logs" --only git,uv'
-  )
-})
+import { formatElapsed, plural } from "@/lib/format"
 
 test("times and counts read well", () => {
   expect(formatElapsed(67_900)).toBe("01:07")

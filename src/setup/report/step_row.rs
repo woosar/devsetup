@@ -22,13 +22,20 @@ impl StepRow {
         }
     }
 
-    /// `None` if there are no records.
+    /// The versions are those of `main_tool`, or of the first record without one. `None` if
+    /// there are no records.
     #[must_use]
-    pub fn from_records(records: &[Record]) -> Option<Self> {
+    pub fn from_records(records: &[Record], main_tool: Option<&str>) -> Option<Self> {
         match records {
             [] => None,
             [record] => Some(Self::single(record)),
-            [first, ..] => Some(Self::combined(first, records)),
+            [first, ..] => {
+                let main = records
+                    .iter()
+                    .find(|record| Some(record.tool()) == main_tool)
+                    .unwrap_or(first);
+                Some(Self::combined(main, records))
+            }
         }
     }
 
@@ -47,8 +54,8 @@ impl StepRow {
         }
     }
 
-    /// Versions are those of the first record, which is the step's main tool.
-    fn combined(first: &Record, records: &[Record]) -> Self {
+    /// Versions are those of `main`, one of the records.
+    fn combined(main: &Record, records: &[Record]) -> Self {
         let changes = records
             .iter()
             .filter(|record| record.status().changes())
@@ -65,8 +72,8 @@ impl StepRow {
             counts.join(" · ")
         };
         Self {
-            installed: first.version().into(),
-            latest: first.latest().into(),
+            installed: main.version().into(),
+            latest: main.latest().into(),
             action: format!("{state} · {} parts", records.len()),
             tone: records
                 .iter()

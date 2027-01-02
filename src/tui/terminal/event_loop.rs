@@ -49,7 +49,10 @@ impl EventLoop {
         let listing = self.app.list_steps();
         let mut next = self.carry_out(listing);
         while next.is_continue() {
-            self.terminal.draw(|frame| views::draw(frame, &self.app))?;
+            let mut scroll_end = 0;
+            self.terminal
+                .draw(|frame| scroll_end = views::draw(frame, &self.app))?;
+            self.app.drawn(scroll_end);
             let effect = next_key()?.and_then(|key| self.app.handle_key(key));
             while let Ok(event) = self.received.try_recv() {
                 self.app.apply(event);

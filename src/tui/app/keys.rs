@@ -15,7 +15,7 @@ impl App {
         match &self.screen {
             Screen::Plan => self.plan_key(key.code),
             Screen::Detail { first_line } => {
-                self.screen = detail_key(key.code, *first_line);
+                self.screen = detail_key(key.code, *first_line, self.scroll_end);
                 None
             }
             Screen::Run { .. } => {
@@ -185,14 +185,15 @@ impl App {
     // run
 
     fn run_key(&mut self, code: KeyCode) {
+        let end = self.scroll_end;
         let Screen::Run { run, log } = &mut self.screen else {
             return;
         };
         match code {
-            KeyCode::Up | KeyCode::Char('k') => log.scroll_by(-1),
-            KeyCode::Down | KeyCode::Char('j') => log.scroll_by(1),
-            KeyCode::PageUp => log.scroll_by(-(PAGE as isize)),
-            KeyCode::PageDown => log.scroll_by(PAGE as isize),
+            KeyCode::Up | KeyCode::Char('k') => log.scroll_by(-1, end),
+            KeyCode::Down | KeyCode::Char('j') => log.scroll_by(1, end),
+            KeyCode::PageUp => log.scroll_by(-(PAGE as isize), end),
+            KeyCode::PageDown => log.scroll_by(PAGE as isize, end),
             KeyCode::Char('f') => log.toggle_following(),
             KeyCode::Tab => log.toggle_range(),
             KeyCode::Char('c') => {
@@ -250,8 +251,9 @@ impl App {
     }
 }
 
+/// The transcript scrolls from `first_line` on, at most to `end`.
 #[must_use]
-fn detail_key(code: KeyCode, first_line: usize) -> Screen {
+fn detail_key(code: KeyCode, first_line: usize, end: usize) -> Screen {
     let first_line = match code {
         KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') | KeyCode::Char('q') => {
             return Screen::Plan;
@@ -262,7 +264,9 @@ fn detail_key(code: KeyCode, first_line: usize) -> Screen {
         KeyCode::PageDown => first_line + PAGE,
         _ => first_line,
     };
-    Screen::Detail { first_line }
+    Screen::Detail {
+        first_line: first_line.min(end),
+    }
 }
 
 #[cfg(test)]

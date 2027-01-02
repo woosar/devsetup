@@ -37,7 +37,7 @@ pub use restart::{RESTART_DELAY_SECONDS, ResumeIn, Session, restart};
 
 // The rules every interface follows, with the types they take and return.
 pub use options::palette::{PALETTES, Palette};
-pub use options::{RunMode, Track, saved_theme};
+pub use options::{RunMode, Track, command_text, saved_theme};
 pub use setup::{
     ActiveRun, CheckState, Filter, FinishedRun, Freshness, OptionChange, OptionScope, OptionValue,
     OutputLine, Plan, Purpose, RunOption, RunOptions, RunSteps, StepChoice, StepReport,

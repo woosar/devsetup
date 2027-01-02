@@ -92,9 +92,14 @@ pub fn scrolled<T>(lines: Vec<T>, focus: usize, height: usize) -> Vec<T> {
     lines.into_iter().skip(offset).take(height).collect()
 }
 
+/// The first line of the last window over `count` lines, so as far as they scroll.
+pub fn last_start(count: usize, height: usize) -> usize {
+    count.saturating_sub(height)
+}
+
 /// The last `height` lines, or the window starting at `offset` when not following.
 pub fn window<T>(lines: Vec<T>, height: usize, offset: Option<usize>) -> Vec<T> {
-    let last_start = lines.len().saturating_sub(height);
+    let last_start = last_start(lines.len(), height);
     let start = offset.map_or(last_start, |offset| offset.min(last_start));
     lines.into_iter().skip(start).take(height).collect()
 }

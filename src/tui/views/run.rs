@@ -12,7 +12,8 @@ use crate::tui::views::common::{self, PaneStyle, bold, cell, dim, fg};
 const STEPS_WIDTH: u16 = 48;
 const NAME_WIDTH: usize = 18;
 
-pub fn draw(frame: &mut Frame, app: &App, run: &ActiveRun, log: &LogView) {
+/// Returns how far the log scrolls.
+pub fn draw(frame: &mut Frame, app: &App, run: &ActiveRun, log: &LogView) -> usize {
     let [header, progress, body, keys] = Layout::vertical([
         Constraint::Length(common::HEADER_HEIGHT),
         Constraint::Length(3),
@@ -29,7 +30,7 @@ pub fn draw(frame: &mut Frame, app: &App, run: &ActiveRun, log: &LogView) {
     common::header(frame, header, app, common::platform_context(app));
     draw_progress(frame, progress, run);
     draw_steps(frame, steps, run, app.tick());
-    draw_log(frame, log_area, run, log);
+    let scroll_end = draw_log(frame, log_area, run, log);
     common::keybar(
         frame,
         keys,
@@ -41,6 +42,7 @@ pub fn draw(frame: &mut Frame, app: &App, run: &ActiveRun, log: &LogView) {
         ],
         Some(("c", "cancel after this step".into())),
     );
+    scroll_end
 }
 
 fn draw_progress(frame: &mut Frame, area: Rect, run: &ActiveRun) {
@@ -129,7 +131,7 @@ fn last_line(report: &StepReport) -> String {
         .to_string()
 }
 
-fn draw_log(frame: &mut Frame, area: Rect, run: &ActiveRun, log: &LogView) {
+fn draw_log(frame: &mut Frame, area: Rect, run: &ActiveRun, log: &LogView) -> usize {
     let (title, lines) = match log.range() {
         LogRange::AllSteps => ("Log · all steps".to_string(), whole_log(run)),
         LogRange::CurrentStep => step_log(run),
@@ -139,7 +141,9 @@ fn draw_log(frame: &mut Frame, area: Rect, run: &ActiveRun, log: &LogView) {
         None => "following",
         Some(_) => "scrolled — f follows",
     };
-    let visible = common::window(lines, common::inner_height(area), first_line);
+    let height = common::inner_height(area);
+    let scroll_end = common::last_start(lines.len(), height);
+    let visible = common::window(lines, height, first_line);
     frame.render_widget(
         Paragraph::new(visible).block(common::pane(
             format!("{title} · {mode}"),
@@ -147,6 +151,7 @@ fn draw_log(frame: &mut Frame, area: Rect, run: &ActiveRun, log: &LogView) {
         )),
         area,
     );
+    scroll_end
 }
 
 fn step_log(run: &ActiveRun) -> (String, Vec<Line<'static>>) {

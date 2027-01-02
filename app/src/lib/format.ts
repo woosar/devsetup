@@ -8,11 +8,3 @@ export function formatElapsed(milliseconds: number): string {
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`
 }
-
-/** The command for a terminal, with quotes around words that need them. */
-export function commandLine(args: readonly string[]): string {
-  const quoted = args.map((arg) =>
-    /^[\w@%+=:,./\\~-]+$/.test(arg) ? arg : `"${arg}"`
-  )
-  return ["devsetup", ...quoted].join(" ")
-}

@@ -128,7 +128,8 @@ export interface Workspace {
   counts: PlanCounts
   options: RunOption[]
   dryRun: boolean
-  args: string[]
+  /** The same run on the command line. */
+  command: string
   phase: Phase
 }
 

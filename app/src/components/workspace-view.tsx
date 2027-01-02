@@ -304,7 +304,7 @@ export function WorkspaceView({
           {renderPanel()}
         </SidePanel>
       </main>
-      {isPlanning && <CommandBar args={workspace.args} />}
+      {isPlanning && <CommandBar command={workspace.command} />}
       {phase.name === "finished" && phase.results.log !== null && (
         <LogBar log={phase.results.log} />
       )}

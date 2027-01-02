@@ -125,7 +125,7 @@ export const PLAN: Workspace = {
   counts: { selected: 11, update: 3, install: 3, current: 5, failed: 0 },
   options: [...OPTIONS],
   dryRun: false,
-  args: [],
+  command: "devsetup",
   phase: { name: "planning" },
 }
 
