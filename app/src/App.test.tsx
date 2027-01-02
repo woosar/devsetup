@@ -35,7 +35,11 @@ beforeAll(() => {
 
 beforeEach(() => {
   calls = []
-  answers = { request_run: () => "started", terminal_themes: () => [] }
+  answers = {
+    request_run: () => "started",
+    terminal_themes: () => [],
+    app_settings: () => ({ checkInterval: "daily", autostart: "off" }),
+  }
 })
 
 afterEach(() => {
@@ -211,4 +215,35 @@ test("the shortcut sheet opens with its key", async () => {
   const user = await open(PLAN)
   await user.keyboard("?")
   await screen.findByText("Keyboard shortcuts")
+})
+
+test("an update from the tray can ask for the password", async () => {
+  const user = await open(PLAN)
+  send({ kind: "passwordNeeded" })
+  await user.type(await screen.findByLabelText("Password"), "correct{Enter}")
+  await waitFor(() => expect(screen.queryByLabelText("Password")).toBeNull())
+  expect(calls).toEqual([
+    { command: "confirm_password", args: { password: "correct" } },
+  ])
+})
+
+test("a refusal from the tray says why", async () => {
+  await open(PLAN)
+  send({ kind: "refused", reason: "wait until the check finishes" })
+  await screen.findByText("Wait until the check finishes")
+})
+
+test("the app's own settings are in the run settings", async () => {
+  const user = await open(PLAN)
+  await user.keyboard("{Tab}")
+  await user.click(await screen.findByRole("radio", { name: "Weekly" }))
+  await user.click(screen.getByRole("switch", { name: /Start at sign-in/ }))
+  expect(calls.slice(1)).toEqual([
+    { command: "set_check_interval", args: { interval: "weekly" } },
+    { command: "set_autostart", args: { autostart: "on" } },
+  ])
+  expect(
+    screen.getByRole<HTMLInputElement>("radio", { name: "Weekly" }).dataset
+      .state
+  ).toBe("checked")
 })

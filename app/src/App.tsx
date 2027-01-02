@@ -10,8 +10,8 @@ import { useScreenState } from "@/hooks/use-screen-state"
 import { useShortcuts } from "@/hooks/use-shortcuts"
 
 export function App() {
-  const [{ workspace, transcripts, isCloseRequested }, dispatch] =
-    useScreenState()
+  const [state, dispatch] = useScreenState()
+  const { workspace, transcripts, isCloseRequested, isPasswordNeeded } = state
   const [isSheetOpen, setIsSheetOpen] = React.useState(false)
   const showShortcuts = () => setIsSheetOpen(true)
   useShortcuts({ "?": showShortcuts })
@@ -36,6 +36,9 @@ export function App() {
         <WorkspaceView
           workspace={workspace}
           transcripts={transcripts}
+          isPasswordNeeded={isPasswordNeeded}
+          onPasswordNeeded={() => dispatch({ kind: "passwordNeeded" })}
+          onPasswordAnswered={() => dispatch({ kind: "passwordAnswered" })}
           onShowShortcuts={showShortcuts}
         />
       )}

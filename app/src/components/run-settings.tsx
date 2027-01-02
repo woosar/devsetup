@@ -1,3 +1,4 @@
+import { AppSettingsSection } from "@/components/app-settings-section"
 import { OptionField } from "@/components/option-field"
 import { PanelContent, PanelSection } from "@/components/side-panel"
 import type { RunOption } from "@/lib/protocol"
@@ -21,6 +22,7 @@ export function RunSettings({
           <OptionField key={option.id} option={option} />
         ))}
       </PanelSection>
+      <AppSettingsSection />
     </PanelContent>
   )
 }

@@ -8,3 +8,13 @@ export function formatElapsed(milliseconds: number): string {
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`
 }
+
+/** A moment in seconds since 1970, in the user's time zone, such as 2 Jan, 14:05. */
+export function formatCheckedAt(seconds: number): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(seconds * 1000))
+}

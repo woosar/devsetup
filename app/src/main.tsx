@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client"
 import "./index.css"
 import { App } from "@/App"
 import { ThemeProvider } from "@/components/theme-provider"
+import { isPopup } from "@/lib/windows"
+import { TrayPopup } from "@/TrayPopup"
 
 /**
  * In development, `?mock=<scene>` plays a scene from src/dev/ instead of
@@ -23,9 +25,7 @@ async function playScene() {
 void playScene().then(() =>
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <ThemeProvider>
-        <App />
-      </ThemeProvider>
+      <ThemeProvider>{isPopup() ? <TrayPopup /> : <App />}</ThemeProvider>
     </StrictMode>
   )
 )

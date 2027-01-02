@@ -1,5 +1,6 @@
 import type {
   Line,
+  Overview,
   Results,
   RunOption,
   RunStep,
@@ -272,4 +273,40 @@ export function outputOf({ label, latest }: Step): Line[] {
       tone: "plain",
     },
   ]
+}
+
+export const OVERVIEW: Overview = {
+  checkedAt: 1_767_355_200,
+  activity: "idle",
+  updates: 1,
+  tools: [
+    {
+      step: "git",
+      tool: "Git",
+      installed: "2.51.0",
+      latest: "2.52.0",
+      standing: "outdated",
+    },
+    {
+      step: "node",
+      tool: "Node.js",
+      installed: "26.0.0",
+      latest: "26.0.0",
+      standing: "current",
+    },
+    {
+      step: "podman",
+      tool: "Podman",
+      installed: "",
+      latest: "5.7.0",
+      standing: "missing",
+    },
+    {
+      step: "uv",
+      tool: "uv",
+      installed: "0.9.8",
+      latest: "",
+      standing: "unclear",
+    },
+  ],
 }

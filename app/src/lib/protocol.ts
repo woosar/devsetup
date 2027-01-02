@@ -140,9 +140,44 @@ export type Update =
   | { kind: "lines"; source: Source; step: string; lines: Line[] }
   | { kind: "linesCleared"; source: Source }
   | { kind: "closeRequested" }
+  /** An update asked for in the tray waits for the password. */
+  | { kind: "passwordNeeded" }
+  /** What was asked for in the tray can't be done. */
+  | { kind: "refused"; reason: string }
 
 export type RunScope = "selected" | "failed"
 export type RunStart = "started" | "passwordNeeded"
+
+/** How often the app checks for updates on its own. */
+export type CheckInterval = "6h" | "12h" | "daily" | "weekly" | "off"
+
+export type Autostart = "on" | "off"
+
+/** The settings of the app itself, as opposed to the options of a run. */
+export interface AppSettings {
+  checkInterval: CheckInterval
+  autostart: Autostart
+}
+
+/** A tool as the popup of the tray icon lists it. */
+export interface ToolStatus {
+  step: string
+  tool: string
+  installed: string
+  latest: string
+  standing: "current" | "outdated" | "missing" | "unclear"
+}
+
+/** What the popup of the tray icon shows. */
+export interface Overview {
+  /** Seconds since 1970; null before the first check. */
+  checkedAt: number | null
+  activity: "idle" | "checking" | "running"
+  /** How many tools Update would update. */
+  updates: number
+  /** Those with an update come first. */
+  tools: ToolStatus[]
+}
 
 /** A theme devsetup can give the terminals. */
 export interface TerminalTheme {

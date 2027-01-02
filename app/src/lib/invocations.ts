@@ -1,7 +1,11 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 
 import type {
+  AppSettings,
+  Autostart,
+  CheckInterval,
   OptionEdit,
+  Overview,
   RunScope,
   RunStart,
   TerminalTheme,
@@ -87,4 +91,38 @@ export function postponeRestart(): Promise<void> {
 /** Ends the app at once, also in the middle of a run. */
 export function quit(): Promise<void> {
   return invoke("quit")
+}
+
+/** The settings of the app itself. */
+export function appSettings(): Promise<AppSettings> {
+  return invoke<AppSettings>("app_settings")
+}
+
+/** Sets how often the app checks for updates on its own. */
+export function setCheckInterval(interval: CheckInterval): Promise<void> {
+  return invoke("set_check_interval", { interval })
+}
+
+/** Sets whether the app starts hidden in the tray at the sign-in. */
+export function setAutostart(autostart: Autostart): Promise<void> {
+  return invoke("set_autostart", { autostart })
+}
+
+/** Tells `onOverview` what the popup of the tray icon shows, now and from now on. */
+export function connectPopup(
+  onOverview: (overview: Overview) => void
+): Promise<void> {
+  const overviews = new Channel<Overview>()
+  overviews.onmessage = onOverview
+  return invoke("connect_popup", { overviews })
+}
+
+/** Opens the window from the popup. */
+export function openWindow(): Promise<void> {
+  return invoke("open_window")
+}
+
+/** Opens the window and updates the selected tools that have an update. */
+export function updateTools(): Promise<void> {
+  return invoke("update_tools")
 }
