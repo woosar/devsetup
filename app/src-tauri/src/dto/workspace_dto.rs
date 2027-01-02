@@ -1,4 +1,6 @@
-use devsetup::{CheckState, Freshness, Plan, RunMode, Session, StepChoice, StepInfo, Tone};
+use devsetup::{
+    CheckState, Freshness, Plan, RunMode, Session, StepChoice, StepInfo, Tone, command_text,
+};
 use serde::Serialize;
 
 use crate::dto::option_dto::OptionDto;
@@ -23,8 +25,8 @@ pub struct WorkspaceDto {
     counts: PlanCounts,
     options: Vec<OptionDto>,
     dry_run: bool,
-    /// The options that make the same run on the command line.
-    args: Vec<String>,
+    /// The same run on the command line.
+    command: String,
     phase: PhaseDto,
 }
 
@@ -87,7 +89,7 @@ impl From<&Workspace> for WorkspaceDto {
                 .filter_map(OptionDto::new)
                 .collect(),
             dry_run: workspace.options().mode() == RunMode::DryRun,
-            args: workspace.plan_args(),
+            command: command_text(&workspace.plan_args()),
             phase: workspace.phase().into(),
         }
     }

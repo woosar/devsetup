@@ -2,13 +2,11 @@ import * as React from "react"
 import { Check, Copy, FileText } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { commandLine } from "@/lib/format"
 import { openLog } from "@/lib/invocations"
 import { reportErrors } from "@/lib/report-errors"
 
 /** The same run as a command, to use in a terminal or a script. */
-export function CommandBar({ args }: { args: readonly string[] }) {
-  const command = commandLine(args)
+export function CommandBar({ command }: { command: string }) {
   // Which command was copied, so that a changed one can be copied again.
   const [copied, setCopied] = React.useState<string | null>(null)
   const isCopied = copied === command

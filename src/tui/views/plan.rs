@@ -4,7 +4,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use crate::options::{RunMode, Track};
+use crate::options::{RunMode, Track, command_text};
 use crate::runner::StepInfo;
 use crate::setup::{
     CheckState, Freshness, OptionValue, Plan, RunOption, StepChoice, StepRow, Switch, Tone,
@@ -301,10 +301,9 @@ fn value_row(label: &str, value: String, tone: Tone) -> Line<'static> {
 // command and keys
 
 fn draw_command(frame: &mut Frame, area: Rect, app: &App) {
-    let command = format!("devsetup {}", app.plan_args().join(" "));
     let line = Line::from(vec![
         Span::styled("$ ", dim()),
-        Span::styled(command.trim_end().to_string(), fg(Tone::Install)),
+        Span::styled(command_text(&app.plan_args()), fg(Tone::Install)),
     ]);
     frame.render_widget(
         Paragraph::new(line).block(common::pane(
