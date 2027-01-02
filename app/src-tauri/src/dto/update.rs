@@ -18,6 +18,10 @@ pub enum Update {
     LinesCleared { source: Source },
     /// The user closes the window during a run, which has to be confirmed.
     CloseRequested,
+    /// An update that was asked for in the tray waits for the password for sudo.
+    PasswordNeeded,
+    /// Something that was asked for in the tray can't be done, with the reason.
+    Refused { reason: String },
 }
 
 /// What prints lines.

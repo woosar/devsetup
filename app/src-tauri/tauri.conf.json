@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "devsetup",
+        "visible": false,
         "width": 1180,
         "height": 800,
         "minWidth": 720,

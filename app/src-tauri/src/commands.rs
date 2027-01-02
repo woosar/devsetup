@@ -1,4 +1,4 @@
-//! What the window can ask for, each with one wrapper in `app/src/lib/invocations.ts`. They
+//! What the windows can ask for, each with one wrapper in `app/src/lib/invocations.ts`. They
 //! are `async` so that none of them runs on the thread that draws the window. An error is a
 //! sentence for the user.
 
@@ -7,7 +7,12 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
 use crate::backend::{Backend, Password};
-use crate::dto::{OptionEdit, RunScopeDto, RunStart, TerminalTheme, Update};
+use crate::desktop::{Popup, autostart, main_window};
+use crate::dto::{
+    AppSettingsDto, AutostartDto, OptionEdit, OverviewDto, RunScopeDto, RunStart, TerminalTheme,
+    Update,
+};
+use crate::tracking::UnknownInterval;
 
 /// Sends everything the window has to show, now and from now on.
 #[tauri::command(async)]
@@ -92,6 +97,46 @@ pub fn postpone_restart(backend: State<Backend>) {
 #[tauri::command(async)]
 pub fn quit(app: AppHandle) {
     app.exit(0);
+}
+
+#[tauri::command(async)]
+pub fn app_settings(app: AppHandle, backend: State<Backend>) -> Result<AppSettingsDto, String> {
+    Ok(AppSettingsDto::new(
+        backend.check_interval(),
+        autostart::state(&app)?,
+    ))
+}
+
+#[tauri::command(async)]
+pub fn set_check_interval(interval: &str, backend: State<Backend>) -> Result<(), String> {
+    let interval = interval
+        .parse()
+        .map_err(|unknown: UnknownInterval| unknown.to_string())?;
+    backend.set_check_interval(interval)
+}
+
+#[tauri::command(async)]
+pub fn set_autostart(autostart: AutostartDto, app: AppHandle) -> Result<(), String> {
+    autostart::set(&app, autostart)
+}
+
+/// Sends the popup of the tray icon what it has to show, now and from now on.
+#[tauri::command(async)]
+pub fn connect_popup(overviews: Channel<OverviewDto>, popup: State<Popup>) {
+    popup.connect(overviews);
+}
+
+/// Opens the window from the popup.
+#[tauri::command(async)]
+pub fn open_window(app: AppHandle) {
+    main_window::open(&app);
+}
+
+/// Updates the selected steps that have an update, in the window.
+#[tauri::command(async)]
+pub fn update_tools(app: AppHandle, backend: State<Backend>) {
+    main_window::open(&app);
+    backend.update_from_tray();
 }
 
 fn parsed(step: &str) -> Result<Step, String> {

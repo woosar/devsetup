@@ -9,6 +9,7 @@ use crate::workspace::results::{Ending, RestartQuestion, Results};
 use crate::workspace::run_request::{RunRequest, RunScope};
 
 const ONLY_FLAG: &str = "--only";
+const DRY_RUN_FLAG: &str = "--dry-run";
 
 /// Everything the window shows, and what the user chose.
 #[derive(Debug)]
@@ -50,6 +51,11 @@ impl Workspace {
     #[must_use]
     pub fn session(&self) -> Session {
         self.session
+    }
+
+    /// The start after the restart reached an app that was open already.
+    pub fn resume(&mut self) {
+        self.session = Session::Resumed;
     }
 
     #[must_use]
@@ -200,6 +206,27 @@ impl Workspace {
         Ok(request)
     }
 
+    /// A run of `steps` only, because Update was clicked in the tray. It is a real run, also
+    /// while the plan is set to a dry run.
+    pub fn request_update(&self, steps: &[Step]) -> Result<RunRequest, String> {
+        self.allow_run()?;
+        if steps.is_empty() {
+            return Err("there is nothing to update".into());
+        }
+        let args: Vec<String> = self
+            .only_args(steps)
+            .into_iter()
+            .filter(|arg| arg != DRY_RUN_FLAG)
+            .collect();
+        Ok(RunRequest::new(args, RunMode::Apply, steps.to_vec()))
+    }
+
+    /// The options with just `steps`, whatever the plan selects.
+    fn only_args(&self, steps: &[Step]) -> Vec<String> {
+        let only = vec![ONLY_FLAG.into(), Step::join_ids(steps, ",")];
+        [self.run_args(), only].concat()
+    }
+
     /// One run at a time, and none during a check.
     fn allow_run(&self) -> Result<(), String> {
         if self.is_running() {
@@ -216,12 +243,7 @@ impl Workspace {
             Phase::Finished(results) => results.run().failed_steps(),
             Phase::Planning | Phase::Running { .. } => Vec::new(),
         };
-        let only = vec![ONLY_FLAG.into(), Step::join_ids(&failed, ",")];
-        RunRequest::new(
-            [self.run_args(), only].concat(),
-            self.options.mode(),
-            failed,
-        )
+        RunRequest::new(self.only_args(&failed), self.options.mode(), failed)
     }
 
     /// Shows the run. The caller starts it, with the returned token to stop it. Refused if
@@ -374,6 +396,32 @@ mod tests {
             assert_eq!(workspace.back_to_plan().is_some(), checks_again);
             assert!(!workspace.is_running());
         }
+    }
+
+    #[test]
+    fn an_update_is_real_and_leaves_the_plan_alone() {
+        let mut workspace = workspace();
+        workspace
+            .change_option("--dry-run", |option| {
+                option.change();
+                Ok(())
+            })
+            .unwrap();
+        let before = workspace.plan_args();
+        let request = workspace.request_update(&[Step::Git, Step::Uv]).unwrap();
+        assert_eq!(request.args(), ["--only", "git,uv"]);
+        assert_eq!(request.mode(), RunMode::Apply);
+        assert_eq!(request.expected(), [Step::Git, Step::Uv]);
+        assert_eq!(workspace.plan_args(), before);
+        assert_eq!(before, ["--dry-run"]);
+        assert!(workspace.request_update(&[]).is_err());
+    }
+
+    #[test]
+    fn an_update_waits_for_the_check() {
+        let mut workspace = workspace();
+        workspace.request_check().unwrap();
+        assert!(workspace.request_update(&[Step::Git]).is_err());
     }
 
     #[test]
