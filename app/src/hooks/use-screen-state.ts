@@ -1,7 +1,7 @@
 import * as React from "react"
 
 import { connect } from "@/lib/invocations"
-import { reportErrors } from "@/lib/report-errors"
+import { reportErrors, reportRefusal } from "@/lib/report-errors"
 import {
   INITIAL_STATE,
   screenReducer,
@@ -18,7 +18,12 @@ export function useScreenState(): [ScreenState, React.Dispatch<ScreenAction>] {
     let isCurrent = true
     reportErrors(
       connect((update) => {
-        if (isCurrent) {
+        if (!isCurrent) {
+          return
+        }
+        if (update.kind === "refused") {
+          reportRefusal(update.reason)
+        } else {
           dispatch(update)
         }
       })

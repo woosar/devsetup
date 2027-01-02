@@ -1,14 +1,23 @@
-import { mockIPC } from "@tauri-apps/api/mocks"
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks"
 
-import { outputOf, PLAN, resultsOf, runStep, SCENES, STEPS } from "@/dev/scenes"
-import type { RunStep, Update, Workspace } from "@/lib/protocol"
+import {
+  OVERVIEW,
+  outputOf,
+  PLAN,
+  resultsOf,
+  runStep,
+  SCENES,
+  STEPS,
+} from "@/dev/scenes"
+import type { Overview, RunStep, Update, Workspace } from "@/lib/protocol"
 
 const LINE_MS = 60
 
 /**
  * Answers the commands without Rust. It starts as the scene called `name`, and
  * a run plays through without doing anything. `password` asks for one first
- * (anything but "wrong" is right); `close` asks to quit during a run.
+ * (anything but "wrong" is right); `close` asks to quit during a run; `popup`
+ * shows the popup of the tray icon.
  */
 export function play(name: string): void {
   let workspace: Workspace = SCENES[name] ?? PLAN
@@ -120,8 +129,14 @@ export function play(name: string): void {
       }
     },
     terminal_themes: () => [],
+    app_settings: () => ({ checkInterval: "daily", autostart: "off" }),
+    connect_popup: ({ overviews }) => {
+      const channel = overviews as { onmessage: (overview: Overview) => void }
+      channel.onmessage(OVERVIEW)
+    },
   }
 
+  mockWindows(name === "popup" ? "popup" : "main")
   mockIPC((command, args) =>
     answers[command]?.((args ?? {}) as Record<string, unknown>)
   )

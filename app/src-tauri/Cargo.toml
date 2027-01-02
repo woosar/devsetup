@@ -9,11 +9,23 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 anyhow = "1.0.104"
+# The time of the last check in the time zone of the user, for the tray menu.
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 devsetup = { path = "../.." }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Asks the desktop whether it has a tray. The same version as in the plugins.
+zbus = "5"
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [lints.clippy]
 too_many_lines = "warn"

@@ -48,6 +48,9 @@ type Panel = { kind: "step"; step: string } | { kind: "settings" } | null
 interface WorkspaceViewProps {
   workspace: Workspace
   transcripts: Readonly<Record<Source, Transcripts>>
+  isPasswordNeeded: boolean
+  onPasswordNeeded: () => void
+  onPasswordAnswered: () => void
   onShowShortcuts: () => void
 }
 
@@ -59,6 +62,9 @@ interface WorkspaceViewProps {
 export function WorkspaceView({
   workspace,
   transcripts,
+  isPasswordNeeded,
+  onPasswordNeeded,
+  onPasswordAnswered,
   onShowShortcuts,
 }: WorkspaceViewProps) {
   const { phase, check, options, steps } = workspace
@@ -68,7 +74,6 @@ export function WorkspaceView({
   const [logRange, setLogRange] = React.useState<LogRange>("step")
   // The step whose log was picked during a run; null follows the current one.
   const [logStep, setLogStep] = React.useState<string | null>(null)
-  const [isAskingPassword, setIsAskingPassword] = React.useState(false)
   const log = React.useRef<LogControls>(null)
 
   // Each phase starts with a clean view.
@@ -122,7 +127,7 @@ export function WorkspaceView({
     reportErrors(
       requestRun(scope).then((start) => {
         if (start === "passwordNeeded") {
-          setIsAskingPassword(true)
+          onPasswordNeeded()
         }
       })
     )
@@ -308,10 +313,7 @@ export function WorkspaceView({
       {phase.name === "finished" && phase.results.log !== null && (
         <LogBar log={phase.results.log} />
       )}
-      <PasswordDialog
-        isOpen={isAskingPassword}
-        onClose={() => setIsAskingPassword(false)}
-      />
+      <PasswordDialog isOpen={isPasswordNeeded} onClose={onPasswordAnswered} />
       <RestartDialog
         results={phase.name === "finished" ? phase.results : null}
         onLater={() => toast.info("Restart Windows before you use WSL.")}

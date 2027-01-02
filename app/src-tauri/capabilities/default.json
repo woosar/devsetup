@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the page may ask of the window besides the app's own commands",
-  "windows": ["main"],
+  "description": "What the pages may ask of their window besides the app's own commands",
+  "windows": ["main", "popup"],
   "permissions": ["core:default", "core:window:allow-set-theme"]
 }

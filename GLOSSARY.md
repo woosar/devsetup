@@ -20,6 +20,10 @@ _Avoid_: simulation, preview
 A dry run of all steps for the interactive screen, so it can show what each step would do before you choose.
 _Avoid_: scan
 
+**Background check**:
+A check that the desktop app starts on its own, at its start and then in an interval the user sets. It never runs during another check or a run, and is made up for afterwards.
+_Avoid_: update check, polling
+
 **Record**:
 The outcome of one tool in a run: its status, version and a short detail. A step can have several records.
 _Avoid_: result, entry

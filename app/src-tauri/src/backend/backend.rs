@@ -1,24 +1,33 @@
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, anyhow};
 use devsetup::{
-    CancelToken, CliArgs, Environment, Event, OptionScope, Outcome, OutputLine, OutputTarget,
-    Platform, ResumeIn, RunMode, Session, execute, listing, restart, saved_theme,
+    CancelToken, CheckState, CliArgs, Environment, Event, OptionScope, Outcome, OutputLine,
+    OutputTarget, Platform, ResumeIn, RunMode, Session, Step, execute, listing, restart,
+    saved_theme,
 };
 use tauri::ipc::Channel;
 
 use crate::backend::batches::Batches;
+use crate::backend::signals::{Signal, Signals};
 use crate::backend::sudo::{self, Password};
 use crate::backend::updates::{Updates, lines};
 use crate::dto::{OptionEdit, RunStart, Source, Update};
+use crate::storage::Store;
+use crate::tracking::{Activity, CheckInterval, KnownTools, Overview, Schedule, ToolStatus};
 use crate::workspace::{CheckRequest, Phase, RunRequest, RunScope, Support, Workspace};
+
+/// How often the app looks whether a background check is due.
+const SCHEDULE_TICK: Duration = Duration::from_secs(60);
 
 /// The state of the app with everything that changes it. Clones share the state, so each
 /// thread has its own.
 #[derive(Debug, Clone)]
 pub struct Backend {
     env: Environment,
+    store: Store,
     shared: Arc<Mutex<Shared>>,
 }
 
@@ -29,6 +38,66 @@ struct Shared {
     updates: Updates,
     /// The run that starts once the user gave the password.
     waiting: Option<RunRequest>,
+    known: KnownTools,
+    schedule: Schedule,
+    signals: Signals,
+}
+
+/// How the app opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    InWindow,
+    /// Hidden, as at the sign-in.
+    InTray,
+}
+
+impl Shared {
+    /// Shows the state everywhere.
+    fn publish(&mut self) {
+        self.updates.send_workspace(&self.workspace);
+        let overview = Overview::new(
+            &self.known,
+            &self.workspace.plan().selected(),
+            activity(&self.workspace),
+        );
+        self.signals.show(overview);
+    }
+
+    /// Takes over what a check found, unless it failed.
+    fn remember_check(&mut self) {
+        let plan = self.workspace.plan();
+        if *plan.check() != CheckState::Done {
+            return;
+        }
+        let reports = plan.steps().iter().filter_map(|step| plan.report(step));
+        let news = self
+            .known
+            .checked(SystemTime::now(), reports, &plan.selected());
+        if !news.is_empty() {
+            self.signals.send(Signal::News(news));
+        }
+    }
+
+    /// Takes over what a run changed.
+    fn remember_run(&mut self) {
+        match self.workspace.phase() {
+            Phase::Finished(results) => match results.mode() {
+                RunMode::Apply => self.known.ran(results.run().reports().iter()),
+                RunMode::DryRun => {}
+            },
+            Phase::Planning | Phase::Running { .. } => {}
+        }
+    }
+
+    /// The selected steps that have an update.
+    fn steps_to_update(&self) -> Vec<Step> {
+        let selected = self.workspace.plan().selected();
+        let updates = self.known.updates(&selected);
+        selected
+            .into_iter()
+            .filter(|step| updates.iter().map(ToolStatus::step).any(|id| id == *step))
+            .collect()
+    }
 }
 
 impl Backend {
@@ -39,28 +108,49 @@ impl Backend {
             Err(reason) => Support::Unsupported(format!("{reason:#}")),
         };
         let workspace = Workspace::new(session, support, saved_theme(&env));
+        let store = Store::new(&env);
+        let known = store.known_tools();
+        let schedule = Schedule::new(store.check_interval());
         Self {
             env,
+            store,
             shared: Arc::new(Mutex::new(Shared {
                 workspace,
                 updates: Updates::default(),
                 waiting: None,
+                known,
+                schedule,
+                signals: Signals::default(),
             })),
         }
     }
 
-    /// Lists the steps and checks them right away.
-    pub fn start(&self) {
+    /// Lists the steps and checks them right away, then again whenever a check is due. Hidden
+    /// in the tray, the first one is a background check too, so it can be switched off.
+    pub fn start(&self, opening: Opening) {
         let is_supported = *self.lock().workspace.support() == Support::Supported;
-        if is_supported {
-            self.list();
-            // Nothing else runs yet, so it can't be refused.
-            let _ = self.check();
+        if !is_supported {
+            return;
         }
+        self.list();
+        match opening {
+            // Nothing else runs yet, so it can't be refused.
+            Opening::InWindow => drop(self.check()),
+            Opening::InTray => self.check_if_due(),
+        }
+        let backend = self.clone();
+        thread::spawn(move || {
+            loop {
+                thread::sleep(SCHEDULE_TICK);
+                backend.check_if_due();
+            }
+        });
     }
 
     pub fn connect(&self, window: Channel<Update>) {
         let mut shared = self.lock();
+        // A window that just opened has no password dialog, so nobody could answer it.
+        shared.waiting = None;
         let Shared {
             workspace, updates, ..
         } = &mut *shared;
@@ -71,11 +161,21 @@ impl Backend {
     pub fn change<T>(&self, change: impl FnOnce(&mut Workspace) -> T) -> T {
         let mut shared = self.lock();
         let result = change(&mut shared.workspace);
-        shared.updates.send_workspace(&shared.workspace);
+        shared.publish();
         result
     }
 
-    /// Whether closing the window has to be confirmed. If so, the window is told to ask.
+    /// What the tray has to know, from now on. There is one listener.
+    #[must_use]
+    pub fn signals(&self) -> mpsc::Receiver<Signal> {
+        let (sender, receiver) = mpsc::channel();
+        let mut shared = self.lock();
+        shared.signals = Signals::to(sender);
+        shared.publish();
+        receiver
+    }
+
+    /// Whether ending the app has to be confirmed. If so, the window is told to ask.
     #[must_use]
     pub fn asks_before_closing(&self) -> bool {
         let shared = self.lock();
@@ -107,15 +207,50 @@ impl Backend {
     }
 
     pub fn check(&self) -> Result<(), String> {
+        if self.lock().waiting.is_some() {
+            return Err("a run is waiting for your password".into());
+        }
         let request = self.change(Workspace::request_check)?;
         self.start_check(request);
         Ok(())
     }
 
+    /// A check that was asked for in the tray, where a refusal has no other place to show.
+    pub fn check_from_tray(&self) {
+        if let Err(reason) = self.check() {
+            self.lock().updates.send(Update::Refused { reason });
+        }
+    }
+
+    fn check_if_due(&self) {
+        let is_due = self.lock().schedule.is_due(SystemTime::now());
+        if is_due {
+            // Refused during a check or a run, and while one waits for the password. It stays due, so the next tick tries again.
+            let _ = self.check();
+        }
+    }
+
+    #[must_use]
+    pub fn check_interval(&self) -> CheckInterval {
+        self.lock().schedule.interval()
+    }
+
+    pub fn set_check_interval(&self, interval: CheckInterval) -> Result<(), String> {
+        self.store
+            .save_check_interval(interval)
+            .map_err(|err| format!("{err:#}"))?;
+        self.lock().schedule.set_interval(interval);
+        Ok(())
+    }
+
     fn start_check(&self, request: CheckRequest) {
-        self.lock().updates.send(Update::LinesCleared {
-            source: Source::Check,
-        });
+        {
+            let mut shared = self.lock();
+            shared.schedule.check_started(SystemTime::now());
+            shared.updates.send(Update::LinesCleared {
+                source: Source::Check,
+            });
+        }
         let backend = self.clone();
         thread::spawn(move || {
             let id = request.id();
@@ -125,8 +260,23 @@ impl Backend {
                 |workspace, event| workspace.check_reported(id, event),
                 |target| execute(cli_args(args)?, &backend.env, target, &CancelToken::new()),
             );
-            backend.change(|workspace| workspace.checked(id, result.map(drop)));
+            backend.remember(|shared| {
+                shared.workspace.checked(id, result.map(drop));
+                shared.remember_check();
+            });
         });
+    }
+
+    /// Ends a check or a run with `end`, shows what came of it and keeps it for the next start.
+    fn remember(&self, end: impl FnOnce(&mut Shared)) {
+        let known = {
+            let mut shared = self.lock();
+            end(&mut shared);
+            shared.publish();
+            shared.known.clone()
+        };
+        // Without the file, the next start only shows less until its first check.
+        let _ = self.store.save_known_tools(&known);
     }
 
     pub fn change_option(&self, option: &str, edit: OptionEdit) -> Result<(), String> {
@@ -145,6 +295,25 @@ impl Backend {
     /// Starts the run, unless Linux needs the password for sudo first.
     pub fn request_run(&self, scope: RunScope) -> Result<RunStart, String> {
         let request = self.lock().workspace.request_run(scope)?;
+        self.start_or_ask(request)
+    }
+
+    /// Updates the selected steps that have an update. It was asked for in the tray, so the
+    /// window learns what it has to ask or say.
+    pub fn update_from_tray(&self) {
+        let request = {
+            let shared = self.lock();
+            shared.workspace.request_update(&shared.steps_to_update())
+        };
+        let answer = match request.and_then(|request| self.start_or_ask(request)) {
+            Ok(RunStart::Started) => return,
+            Ok(RunStart::PasswordNeeded) => Update::PasswordNeeded,
+            Err(reason) => Update::Refused { reason },
+        };
+        self.lock().updates.send(answer);
+    }
+
+    fn start_or_ask(&self, request: RunRequest) -> Result<RunStart, String> {
         if cfg!(target_os = "linux") && request.mode() == RunMode::Apply && sudo::needs_password() {
             self.lock().waiting = Some(request);
             return Ok(RunStart::PasswordNeeded);
@@ -159,6 +328,11 @@ impl Backend {
         waiting.map_or(Ok(()), |request| self.start_run(request))
     }
 
+    /// The user doesn't give the password, so the run that waits for it is off.
+    pub fn refuse_password(&self) {
+        self.lock().waiting = None;
+    }
+
     fn start_run(&self, request: RunRequest) -> Result<(), String> {
         let cancel = {
             let mut shared = self.lock();
@@ -166,7 +340,7 @@ impl Backend {
             shared.updates.send(Update::LinesCleared {
                 source: Source::Run,
             });
-            shared.updates.send_workspace(&shared.workspace);
+            shared.publish();
             cancel
         };
         let backend = self.clone();
@@ -175,7 +349,10 @@ impl Backend {
                 let args = cli_args(request.args().to_vec())?;
                 execute(args, &backend.env, target, &cancel)
             });
-            backend.change(|workspace| workspace.run_ended(result));
+            backend.remember(|shared| {
+                shared.workspace.run_ended(result);
+                shared.remember_run();
+            });
         });
         Ok(())
     }
@@ -247,7 +424,17 @@ impl Backend {
                 lines: lines(&printed),
             });
         }
-        shared.updates.send_workspace(&shared.workspace);
+        shared.publish();
+    }
+}
+
+fn activity(workspace: &Workspace) -> Activity {
+    if workspace.is_running() {
+        Activity::Running
+    } else if workspace.plan().is_checking() {
+        Activity::Checking
+    } else {
+        Activity::Idle
     }
 }
 

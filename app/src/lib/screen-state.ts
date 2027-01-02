@@ -10,15 +10,22 @@ export interface ScreenState {
   transcripts: Readonly<Record<Source, Transcripts>>
   /** The user closed the window during a run and has to confirm it. */
   isCloseRequested: boolean
+  /** A run waits for the password for sudo. */
+  isPasswordNeeded: boolean
 }
 
 export const INITIAL_STATE: ScreenState = {
   workspace: null,
   transcripts: { check: {}, run: {} },
   isCloseRequested: false,
+  isPasswordNeeded: false,
 }
 
-export type ScreenAction = Update | { kind: "closeAnswered" }
+/** A refusal is shown once and leaves nothing behind, so it isn't part of the state. */
+export type ScreenAction =
+  | Exclude<Update, { kind: "refused" }>
+  | { kind: "closeAnswered" }
+  | { kind: "passwordAnswered" }
 
 export function screenReducer(
   state: ScreenState,
@@ -50,5 +57,9 @@ export function screenReducer(
       return { ...state, isCloseRequested: true }
     case "closeAnswered":
       return { ...state, isCloseRequested: false }
+    case "passwordNeeded":
+      return { ...state, isPasswordNeeded: true }
+    case "passwordAnswered":
+      return { ...state, isPasswordNeeded: false }
   }
 }
