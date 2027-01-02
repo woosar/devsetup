@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:command": "node scripts/build-command.js",
+    "bundle": "tauri build --config src-tauri/tauri.bundle.conf.json",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc -b",
