@@ -5,7 +5,7 @@ use crate::options::CliArgs;
 use crate::step::Step;
 use crate::steps::base::{build_tools, git, github_cli, system_upgrade};
 use crate::steps::containers::{kube, podman, podman_desktop, wsl};
-use crate::steps::languages::{dotnet, node, protobuf, rust, uv};
+use crate::steps::languages::{dotnet, node, protobuf, rust, tauri, uv};
 use crate::steps::shell::{clipboard, prompt, shell_env, theme, zsh};
 use crate::system::Platform;
 
@@ -26,6 +26,7 @@ impl Step {
             Self::DotNet => dotnet::label(ctx),
             Self::Protobuf => protobuf::label(ctx),
             Self::Node => node::label(ctx),
+            Self::Tauri => tauri::label(ctx),
             Self::Wsl => wsl::label(ctx),
             Self::Podman => podman::label(ctx),
             Self::PodmanDesktop => podman_desktop::label(ctx),
@@ -51,6 +52,7 @@ impl Step {
             Self::DotNet => dotnet::run(ctx),
             Self::Protobuf => protobuf::run(ctx),
             Self::Node => node::run(ctx),
+            Self::Tauri => tauri::run(ctx),
             Self::Wsl => wsl::run(ctx),
             Self::Podman => podman::run(ctx),
             Self::PodmanDesktop => podman_desktop::run(ctx),
@@ -73,6 +75,7 @@ impl Step {
             | Self::DotNet
             | Self::Protobuf
             | Self::Node
+            | Self::Tauri
             | Self::Podman
             | Self::Theme => true,
             Self::SystemUpgrade | Self::Zsh | Self::Clipboard | Self::Kube | Self::ShellEnv => {
@@ -98,6 +101,7 @@ impl Step {
             | Self::DotNet
             | Self::Protobuf
             | Self::Node
+            | Self::Tauri
             | Self::Wsl
             | Self::Podman
             | Self::PodmanDesktop
@@ -121,6 +125,7 @@ impl Step {
             | Self::Clipboard
             | Self::Uv
             | Self::Node
+            | Self::Tauri
             | Self::Podman
             | Self::PodmanDesktop
             | Self::Kube
@@ -146,6 +151,7 @@ impl Step {
             | Self::DotNet
             | Self::Protobuf
             | Self::Node
+            | Self::Tauri
             | Self::Wsl
             | Self::Podman
             | Self::PodmanDesktop

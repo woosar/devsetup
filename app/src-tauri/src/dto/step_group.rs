@@ -18,7 +18,9 @@ impl From<Step> for StepGroup {
             Step::Zsh | Step::Clipboard | Step::Prompt | Step::Theme | Step::ShellEnv => {
                 Self::Shell
             }
-            Step::Uv | Step::Rust | Step::DotNet | Step::Protobuf | Step::Node => Self::Languages,
+            Step::Uv | Step::Rust | Step::DotNet | Step::Protobuf | Step::Node | Step::Tauri => {
+                Self::Languages
+            }
             Step::Wsl | Step::Podman | Step::PodmanDesktop | Step::Kube => Self::Containers,
         }
     }

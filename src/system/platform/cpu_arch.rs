@@ -33,6 +33,15 @@ impl CpuArch {
         }
     }
 
+    /// `x86_64` / `aarch64`, as in Rust's target names.
+    #[must_use]
+    pub fn rust_name(self) -> &'static str {
+        match self {
+            Self::X64 => "x86_64",
+            Self::Arm64 => "aarch64",
+        }
+    }
+
     /// `x86_64` / `aarch_64`, as used by protoc release assets.
     #[must_use]
     pub fn protoc_name(self) -> &'static str {

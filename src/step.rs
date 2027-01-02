@@ -18,6 +18,7 @@ pub enum Step {
     DotNet,
     Protobuf,
     Node,
+    Tauri,
     Wsl,
     Podman,
     PodmanDesktop,
@@ -31,7 +32,7 @@ impl Step {
     /// Every step in run order. Order matters: git before anything that clones, the C/C++
     /// build tools before the toolchains that link through them, the prompt
     /// before the theme that colours it, the shell config last.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::SystemUpgrade,
         Self::Git,
         Self::GitHubCli,
@@ -43,6 +44,7 @@ impl Step {
         Self::DotNet,
         Self::Protobuf,
         Self::Node,
+        Self::Tauri,
         Self::Wsl,
         Self::Podman,
         Self::PodmanDesktop,
@@ -66,6 +68,7 @@ impl Step {
             Self::DotNet => "dotnet",
             Self::Protobuf => "protobuf",
             Self::Node => "node",
+            Self::Tauri => "tauri",
             Self::Wsl => "wsl",
             Self::Podman => "podman",
             Self::PodmanDesktop => "podman-desktop",
