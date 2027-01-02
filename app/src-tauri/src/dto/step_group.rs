@@ -14,7 +14,7 @@ pub enum StepGroup {
 impl From<Step> for StepGroup {
     fn from(step: Step) -> Self {
         match step {
-            Step::SystemUpgrade | Step::Git | Step::BuildTools => Self::Base,
+            Step::SystemUpgrade | Step::Git | Step::GitHubCli | Step::BuildTools => Self::Base,
             Step::Zsh | Step::Clipboard | Step::Prompt | Step::Theme | Step::ShellEnv => {
                 Self::Shell
             }

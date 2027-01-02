@@ -4,6 +4,7 @@ import type { StepGroup } from "@/lib/protocol"
 const STEP_NAMES: Record<string, string> = {
   system: "System upgrade",
   git: "Git",
+  gh: "GitHub CLI",
   build: "C/C++ build tools",
   zsh: "Zsh",
   clipboard: "Clipboard",
