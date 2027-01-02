@@ -1,3 +1,5 @@
+import * as React from "react"
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -8,7 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import type { Results } from "@/lib/protocol"
+import type { Interrupted, Results } from "@/lib/protocol"
 import {
   cancelRun,
   postponeRestart,
@@ -88,22 +90,35 @@ export function RestartDialog({
   )
 }
 
-/** Closing the window during a run would cut a step short. */
+/** Quitting now would cut a run short, or what runs in the terminal. */
 export function CloseDialog({
-  isOpen,
+  interrupts,
   onAnswer,
 }: {
-  isOpen: boolean
+  /** null while there is nothing to ask. */
+  interrupts: Interrupted | null
   onAnswer: () => void
 }) {
+  // The dialog keeps its text while it fades out.
+  const [shown, setShown] = React.useState<Interrupted>("run")
+  if (interrupts !== null && interrupts !== shown) {
+    setShown(interrupts)
+  }
+  const isRun = shown === "run"
   return (
-    <AlertDialog open={isOpen} onOpenChange={(open) => !open && onAnswer()}>
+    <AlertDialog
+      open={interrupts !== null}
+      onOpenChange={(open) => !open && onAnswer()}
+    >
       <AlertDialogContent className="sm:max-w-lg!">
         <AlertDialogHeader>
-          <AlertDialogTitle>A run is in progress</AlertDialogTitle>
+          <AlertDialogTitle>
+            {isRun ? "A run is in progress" : "The terminal is still in use"}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            Quitting now can leave the current step half installed. You can also
-            stop after this step, which leaves everything in order.
+            {isRun
+              ? "Quitting now can leave the current step half installed. You can also stop after this step, which leaves everything in order."
+              : "Quitting now ends what runs in it. A run of devsetup can leave its current step half installed."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -113,12 +128,14 @@ export function CloseDialog({
           >
             Quit now
           </AlertDialogAction>
-          <AlertDialogAction
-            variant="outline"
-            onClick={() => reportErrors(cancelRun())}
-          >
-            Stop after this step
-          </AlertDialogAction>
+          {isRun && (
+            <AlertDialogAction
+              variant="outline"
+              onClick={() => reportErrors(cancelRun())}
+            >
+              Stop after this step
+            </AlertDialogAction>
+          )}
           <AlertDialogCancel variant="default">Keep running</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>

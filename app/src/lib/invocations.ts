@@ -4,10 +4,13 @@ import type {
   AppSettings,
   Autostart,
   CheckInterval,
+  IfBusy,
   OptionEdit,
   Overview,
   RunScope,
   RunStart,
+  TerminalAnswer,
+  TerminalJob,
   TerminalTheme,
   Update,
 } from "@/lib/protocol"
@@ -91,6 +94,48 @@ export function restartWindows(): Promise<void> {
 
 export function postponeRestart(): Promise<void> {
   return invoke("postpone_restart")
+}
+
+/** Starts the plan or a shell in the terminal, in place of what was there. */
+export function openTerminal(
+  job: TerminalJob,
+  ifBusy: IfBusy
+): Promise<TerminalAnswer> {
+  return invoke<TerminalAnswer>("open_terminal", { job, ifBusy })
+}
+
+export function closeTerminal(ifBusy: IfBusy): Promise<TerminalAnswer> {
+  return invoke<TerminalAnswer>("close_terminal", { ifBusy })
+}
+
+/** Tells `onOutput` what the terminal printed so far, and everything from now on. */
+export function connectTerminal(
+  onOutput: (bytes: Uint8Array) => void,
+  columns: number,
+  rows: number
+): Promise<void> {
+  const output = new Channel<ArrayBuffer>()
+  output.onmessage = (bytes) => onOutput(new Uint8Array(bytes))
+  return invoke("connect_terminal", { output, columns, rows })
+}
+
+export function resizeTerminal(columns: number, rows: number): Promise<void> {
+  return invoke("resize_terminal", { columns, rows })
+}
+
+/** Gives the program in the terminal what the user types. */
+export function typeInTerminal(text: string): Promise<void> {
+  return invoke("type_in_terminal", { text })
+}
+
+/** Says that this many bytes more are on the screen, so that the program may print on. */
+export function terminalDrawn(bytes: number): Promise<void> {
+  return invoke("terminal_drawn", { bytes })
+}
+
+/** Ends the app, unless something still runs. Then the window is told to ask. */
+export function requestQuit(): Promise<void> {
+  return invoke("request_quit")
 }
 
 /** Ends the app at once, also in the middle of a run. */

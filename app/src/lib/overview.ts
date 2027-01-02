@@ -48,12 +48,18 @@ export function overviewOf(workspace: Workspace): Overview {
 }
 
 function planOverview(workspace: Workspace): Overview {
-  const { check, checkIsStale, counts, steps } = workspace
+  const { check, staleBecause, counts, steps } = workspace
   const calm = (title: string, detail: string): Overview => ({
     title: workspace.resumed ? `Welcome back. ${title}` : title,
     detail,
     isProblem: false,
   })
+  if (workspace.runsInTerminal) {
+    return calm(
+      "Running in the terminal",
+      "You can check and run here again once it is through."
+    )
+  }
   switch (check.state) {
     case "checking":
       return calm(
@@ -71,9 +77,11 @@ function planOverview(workspace: Workspace): Overview {
     case "notChecked":
       return calm("Not checked yet", "Check to see what each step would do.")
     case "done":
-      if (checkIsStale) {
+      if (staleBecause !== null) {
         return calm(
-          "Options changed",
+          staleBecause === "optionsChanged"
+            ? "Options changed"
+            : "Ran in the terminal",
           "Check again to see what a run would do now."
         )
       }

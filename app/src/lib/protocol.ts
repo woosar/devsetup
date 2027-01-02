@@ -123,7 +123,10 @@ export interface Workspace {
   resumed: boolean
   platform: string | null
   check: Check
-  checkIsStale: boolean
+  /** What happened since the last check; null if it is up to date. */
+  staleBecause: "optionsChanged" | "ranInTerminal" | null
+  /** The app starts no check or run of its own meanwhile. */
+  runsInTerminal: boolean
   steps: Step[]
   counts: PlanCounts
   options: RunOption[]
@@ -134,12 +137,30 @@ export interface Workspace {
 }
 
 export type Source = "check" | "run"
+export type Interrupted = "run" | "terminal"
+
+export type TerminalJob = "run" | "shell"
+
+/** The terminal at the bottom of the window. */
+export interface TerminalInfo {
+  /** Another one for each terminal. */
+  id: number
+  job: TerminalJob
+  title: string
+  state: { name: "running" } | { name: "ended"; code: number }
+}
+
+/** What to do if something still runs in the terminal. */
+export type IfBusy = "ask" | "end"
+export type TerminalAnswer = "done" | "busy"
 
 export type Update =
   | { kind: "workspace"; workspace: Workspace }
   | { kind: "lines"; source: Source; step: string; lines: Line[] }
   | { kind: "linesCleared"; source: Source }
-  | { kind: "closeRequested" }
+  | { kind: "terminal"; terminal: TerminalInfo | null }
+  /** Quitting now would end a run or what runs in the terminal. */
+  | { kind: "closeRequested"; interrupts: Interrupted }
   /** An update asked for in the tray waits for the password. */
   | { kind: "passwordNeeded" }
   /** What was asked for in the tray can't be done. */

@@ -1,4 +1,4 @@
-import { Keyboard, SlidersHorizontal } from "lucide-react"
+import { Keyboard, SlidersHorizontal, SquareTerminal } from "lucide-react"
 
 import { Stepper } from "@/components/stepper"
 import { ThemePicker } from "@/components/theme-picker"
@@ -14,6 +14,8 @@ interface AppHeaderProps {
   isSettingsOpen: boolean
   /** null while there is nothing to set. */
   onToggleSettings: (() => void) | null
+  /** null where devsetup doesn't work. */
+  onNewShell: (() => void) | null
   onShowShortcuts: () => void
 }
 
@@ -23,6 +25,7 @@ export function AppHeader({
   changedSettings,
   isSettingsOpen,
   onToggleSettings,
+  onNewShell,
   onShowShortcuts,
 }: AppHeaderProps) {
   return (
@@ -53,6 +56,12 @@ export function AppHeader({
                 {changedSettings}
               </span>
             )}
+          </Button>
+        )}
+        {onNewShell !== null && (
+          <Button variant="ghost" onClick={onNewShell}>
+            <SquareTerminal />
+            <span className="max-lg:sr-only">New shell</span>
           </Button>
         )}
         <ThemePicker />

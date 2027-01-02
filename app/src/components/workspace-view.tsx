@@ -28,7 +28,7 @@ import {
   cancelRun,
   changeOption,
   checkSteps,
-  quit,
+  requestQuit,
   requestRun,
   switchTrack,
   toggleAllSteps,
@@ -51,6 +51,8 @@ interface WorkspaceViewProps {
   isPasswordNeeded: boolean
   onPasswordNeeded: () => void
   onPasswordAnswered: () => void
+  onNewShell: () => void
+  onRunInTerminal: () => void
   onShowShortcuts: () => void
 }
 
@@ -65,6 +67,8 @@ export function WorkspaceView({
   isPasswordNeeded,
   onPasswordNeeded,
   onPasswordAnswered,
+  onNewShell,
+  onRunInTerminal,
   onShowShortcuts,
 }: WorkspaceViewProps) {
   const { phase, check, options, steps } = workspace
@@ -159,7 +163,7 @@ export function WorkspaceView({
     ArrowLeft: closePanel,
     h: closePanel,
     Escape: closePanel,
-    q: () => (panel === null ? reportErrors(quit()) : closePanel()),
+    q: () => (panel === null ? reportErrors(requestQuit()) : closePanel()),
   }
   const planKeys: Shortcuts = {
     ...navigation,
@@ -275,6 +279,7 @@ export function WorkspaceView({
         changedSettings={settings.filter(isChanged).length}
         isSettingsOpen={panel?.kind === "settings"}
         onToggleSettings={isPlanning ? toggleSettings : null}
+        onNewShell={onNewShell}
         onShowShortcuts={onShowShortcuts}
       />
       <OverviewBar
@@ -309,7 +314,13 @@ export function WorkspaceView({
           {renderPanel()}
         </SidePanel>
       </main>
-      {isPlanning && <CommandBar command={workspace.command} />}
+      {isPlanning && (
+        <CommandBar
+          command={workspace.command}
+          canRun={check.state !== "checking" && workspace.counts.selected > 0}
+          onRunInTerminal={onRunInTerminal}
+        />
+      )}
       {phase.name === "finished" && phase.results.log !== null && (
         <LogBar log={phase.results.log} />
       )}
