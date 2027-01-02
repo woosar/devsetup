@@ -5,7 +5,7 @@ members = ["app/src-tauri"]
 default-members = ["."]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 
 [package]
 name = "devsetup"
