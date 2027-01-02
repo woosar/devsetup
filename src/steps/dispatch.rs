@@ -3,7 +3,7 @@ use anyhow::Result;
 use crate::context::Context;
 use crate::options::CliArgs;
 use crate::step::Step;
-use crate::steps::base::{build_tools, git, system_upgrade};
+use crate::steps::base::{build_tools, git, github_cli, system_upgrade};
 use crate::steps::containers::{kube, podman, podman_desktop, wsl};
 use crate::steps::languages::{dotnet, node, protobuf, rust, uv};
 use crate::steps::shell::{clipboard, prompt, shell_env, theme, zsh};
@@ -17,6 +17,7 @@ impl Step {
         match self {
             Self::SystemUpgrade => system_upgrade::label(ctx),
             Self::Git => git::label(ctx),
+            Self::GitHubCli => github_cli::label(ctx),
             Self::BuildTools => build_tools::label(ctx),
             Self::Zsh => zsh::label(ctx),
             Self::Clipboard => clipboard::label(ctx),
@@ -41,6 +42,7 @@ impl Step {
         match self {
             Self::SystemUpgrade => system_upgrade::run(ctx),
             Self::Git => git::run(ctx),
+            Self::GitHubCli => github_cli::run(ctx),
             Self::BuildTools => build_tools::run(ctx),
             Self::Zsh => zsh::run(ctx),
             Self::Clipboard => clipboard::run(ctx),
@@ -64,6 +66,7 @@ impl Step {
     pub fn supports(self, platform: &Platform) -> bool {
         match self {
             Self::Git
+            | Self::GitHubCli
             | Self::BuildTools
             | Self::Uv
             | Self::Rust
@@ -86,6 +89,7 @@ impl Step {
             Self::SystemUpgrade => args.upgrades_system(),
             Self::Theme | Self::ShellEnv => args.manages_config_files(),
             Self::Git
+            | Self::GitHubCli
             | Self::BuildTools
             | Self::Zsh
             | Self::Clipboard
@@ -111,6 +115,7 @@ impl Step {
             Self::Wsl => platform.is_windows(),
             Self::SystemUpgrade
             | Self::Git
+            | Self::GitHubCli
             | Self::BuildTools
             | Self::Zsh
             | Self::Clipboard
@@ -132,6 +137,7 @@ impl Step {
             Self::ShellEnv => true,
             Self::SystemUpgrade
             | Self::Git
+            | Self::GitHubCli
             | Self::BuildTools
             | Self::Zsh
             | Self::Clipboard

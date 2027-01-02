@@ -9,6 +9,7 @@ use std::str::FromStr;
 pub enum Step {
     SystemUpgrade,
     Git,
+    GitHubCli,
     BuildTools,
     Zsh,
     Clipboard,
@@ -30,9 +31,10 @@ impl Step {
     /// Every step in run order. Order matters: git before anything that clones, the C/C++
     /// build tools before the toolchains that link through them, the prompt
     /// before the theme that colours it, the shell config last.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::SystemUpgrade,
         Self::Git,
+        Self::GitHubCli,
         Self::BuildTools,
         Self::Zsh,
         Self::Clipboard,
@@ -55,6 +57,7 @@ impl Step {
         match self {
             Self::SystemUpgrade => "system",
             Self::Git => "git",
+            Self::GitHubCli => "gh",
             Self::BuildTools => "build",
             Self::Zsh => "zsh",
             Self::Clipboard => "clipboard",
@@ -137,7 +140,7 @@ mod tests {
     #[test]
     fn an_unknown_id_names_the_available_steps() {
         let message = "gti".parse::<Step>().unwrap_err().to_string();
-        assert!(message.starts_with("unknown step 'gti'; available: system, git, build,"));
+        assert!(message.starts_with("unknown step 'gti'; available: system, git, gh, build,"));
         assert!(message.ends_with("theme, shell-env"));
     }
 }

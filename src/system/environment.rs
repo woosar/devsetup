@@ -117,6 +117,13 @@ impl Environment {
         self.variable("SHELL")
     }
 
+    /// Linux: whether the desktop session runs on Wayland.
+    #[must_use]
+    pub fn is_wayland_session(&self) -> bool {
+        self.variable("WAYLAND_DISPLAY")
+            .is_some_and(|display| !display.is_empty())
+    }
+
     /// Raises GitHub's limit for API calls.
     #[must_use]
     pub fn github_token(&self) -> Option<&str> {
@@ -179,6 +186,16 @@ mod tests {
     fn names_ignore_case_only_on_windows() {
         let env = Environment::from_iter([("Path", "somewhere")]);
         assert_eq!(env.search_path().is_some(), cfg!(windows));
+    }
+
+    #[test]
+    fn an_empty_wayland_display_is_no_wayland_session() {
+        let session = |display: &str| {
+            Environment::from_iter([("WAYLAND_DISPLAY", display)]).is_wayland_session()
+        };
+        assert!(session("wayland-1"));
+        assert!(!session(""));
+        assert!(!Environment::default().is_wayland_session());
     }
 
     #[test]
