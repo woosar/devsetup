@@ -76,6 +76,33 @@ impl Step {
         }
     }
 
+    /// The tool whose record has the versions that sum the step up, by the name it is recorded
+    /// with. `None` if that is the first one the step records.
+    #[must_use]
+    pub fn main_tool(self) -> Option<&'static str> {
+        match self {
+            // Its version manager comes first.
+            Self::Node => Some("Node"),
+            Self::SystemUpgrade
+            | Self::Git
+            | Self::GitHubCli
+            | Self::BuildTools
+            | Self::Zsh
+            | Self::Clipboard
+            | Self::Uv
+            | Self::Rust
+            | Self::DotNet
+            | Self::Protobuf
+            | Self::Wsl
+            | Self::Podman
+            | Self::PodmanDesktop
+            | Self::Kube
+            | Self::Prompt
+            | Self::Theme
+            | Self::ShellEnv => None,
+        }
+    }
+
     /// The ids of `steps` as messages and options list them, joined with `separator`.
     pub fn join_ids(steps: &[Self], separator: &str) -> String {
         let ids: Vec<&str> = steps.iter().map(|step| step.id()).collect();
