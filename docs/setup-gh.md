@@ -63,6 +63,12 @@ gh auth setup-git
 
 Now `git push` and `git pull` over HTTPS use the same login.
 
+devsetup's `gh` step also installs [gh-stack](https://github.com/github/gh-stack), the extension for stacked pull requests, but only after the login. Run devsetup once more, or install it yourself:
+
+```sh
+gh extension install github/gh-stack
+```
+
 ## 4. Verify
 
 ```sh
