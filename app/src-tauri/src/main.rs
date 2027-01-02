@@ -2,7 +2,8 @@
 //! starts it, `commands` are what the windows can ask for, `desktop` is the tray and everything
 //! else around the window, `backend` does the work on other threads and tells both about it,
 //! `dto` is what crosses over to the windows, `storage` keeps files between two starts,
-//! `workspace` is the state of the window, and `tracking` is what is known about the tools.
+//! `terminal` runs a program in the window, `workspace` is the state of the window, and
+//! `tracking` is what is known about the tools.
 //! What the steps, options and results mean is in the `devsetup` library.
 
 // Without this, Windows opens a console next to the window.
@@ -14,6 +15,7 @@ mod commands;
 mod desktop;
 mod dto;
 mod storage;
+mod terminal;
 mod tracking;
 mod workspace;
 

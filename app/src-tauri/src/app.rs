@@ -61,6 +61,13 @@ pub fn run() -> tauri::Result<()> {
             commands::open_log,
             commands::restart_windows,
             commands::postpone_restart,
+            commands::open_terminal,
+            commands::close_terminal,
+            commands::connect_terminal,
+            commands::resize_terminal,
+            commands::type_in_terminal,
+            commands::terminal_drawn,
+            commands::request_quit,
             commands::quit,
             commands::app_settings,
             commands::set_check_interval,
@@ -99,7 +106,7 @@ fn started_again(app: &AppHandle, start: StartArgs) {
 }
 
 /// X keeps the app in the tray. Without a tray it quits, which ends a run in the middle of a
-/// step, so the window asks first.
+/// step and whatever runs in the terminal, so the window asks first.
 fn on_window_event(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {

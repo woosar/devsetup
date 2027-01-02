@@ -7,9 +7,12 @@ use crate::workspace::check_request::{CheckId, CheckRequest};
 use crate::workspace::phase::Phase;
 use crate::workspace::results::{Ending, RestartQuestion, Results};
 use crate::workspace::run_request::{RunRequest, RunScope};
+use crate::workspace::terminal_run::TerminalRun;
 
 const ONLY_FLAG: &str = "--only";
 const DRY_RUN_FLAG: &str = "--dry-run";
+/// Without it, a plan without options would open the text screen.
+const PLAIN_FLAG: &str = "--plain";
 
 /// Everything the window shows, and what the user chose.
 #[derive(Debug)]
@@ -19,6 +22,7 @@ pub struct Workspace {
     plan: Plan,
     options: RunOptions,
     phase: Phase,
+    terminal_run: TerminalRun,
     /// The latest listing; answers of earlier ones are ignored.
     listing: CheckId,
     /// The latest check; what earlier ones report is ignored.
@@ -43,6 +47,7 @@ impl Workspace {
             plan: Plan::default(),
             options: RunOptions::new(saved_theme),
             phase: Phase::default(),
+            terminal_run: TerminalRun::default(),
             listing: CheckId::default(),
             check: CheckId::default(),
         }
@@ -84,6 +89,11 @@ impl Workspace {
             Phase::Running { .. } => true,
             Phase::Planning | Phase::Finished(_) => false,
         }
+    }
+
+    #[must_use]
+    pub fn terminal_run(&self) -> TerminalRun {
+        self.terminal_run
     }
 
     /// The options plus the switched-off steps, as the command line would spell them.
@@ -162,10 +172,12 @@ impl Workspace {
 
     /// One check at a time, and none during a run.
     pub fn request_check(&mut self) -> Result<CheckRequest, String> {
+        self.refuse_during_terminal_run()?;
         if self.plan.is_checking() || self.is_running() {
             return Err("wait until the current check or run finishes".into());
         }
         self.plan.start_check();
+        self.terminal_run = TerminalRun::None;
         self.check = self.check.next();
         Ok(CheckRequest::new(self.check, self.check_args()))
     }
@@ -229,6 +241,18 @@ impl Workspace {
 
     /// One run at a time, and none during a check.
     fn allow_run(&self) -> Result<(), String> {
+        self.refuse_during_terminal_run()?;
+        self.refuse_while_working()
+    }
+
+    fn refuse_during_terminal_run(&self) -> Result<(), String> {
+        match self.terminal_run {
+            TerminalRun::Live => Err("a run is in progress in the terminal".into()),
+            TerminalRun::None | TerminalRun::Ended => Ok(()),
+        }
+    }
+
+    fn refuse_while_working(&self) -> Result<(), String> {
         if self.is_running() {
             return Err("a run is in progress".into());
         }
@@ -326,6 +350,31 @@ impl Workspace {
     }
 }
 
+// the run in the terminal
+impl Workspace {
+    /// The arguments for a run of the plan in the terminal. One that is still in progress there
+    /// doesn't matter, because the new one takes its place.
+    pub fn request_terminal_run(&self) -> Result<Vec<String>, String> {
+        self.refuse_while_working()?;
+        if self.plan.selected().is_empty() {
+            return Err("nothing to run".into());
+        }
+        Ok([self.plan_args(), vec![PLAIN_FLAG.into()]].concat())
+    }
+
+    /// From now on the last check is out of date, and the app starts nothing of its own.
+    pub fn terminal_run_started(&mut self) {
+        self.terminal_run = TerminalRun::Live;
+    }
+
+    pub fn terminal_run_ended(&mut self) {
+        self.terminal_run = match self.terminal_run {
+            TerminalRun::Live | TerminalRun::Ended => TerminalRun::Ended,
+            TerminalRun::None => TerminalRun::None,
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,6 +445,25 @@ mod tests {
             assert_eq!(workspace.back_to_plan().is_some(), checks_again);
             assert!(!workspace.is_running());
         }
+    }
+
+    #[test]
+    fn nothing_else_starts_during_a_run_in_the_terminal() {
+        let mut workspace = workspace();
+        workspace.terminal_run_started();
+        assert!(workspace.request_check().is_err());
+        assert!(workspace.start_run(&request(&[Step::Git])).is_err());
+        assert!(workspace.request_update(&[Step::Git]).is_err());
+        workspace.terminal_run_ended();
+        assert_eq!(workspace.terminal_run(), TerminalRun::Ended);
+
+        let check = workspace.request_check().unwrap();
+        assert_eq!(workspace.terminal_run(), TerminalRun::None);
+        assert!(workspace.request_terminal_run().is_err());
+        workspace.checked(check.id(), Ok(()));
+        // The end of a shell is no end of a run.
+        workspace.terminal_run_ended();
+        assert_eq!(workspace.terminal_run(), TerminalRun::None);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -8,19 +9,28 @@ use devsetup::{
     OutputTarget, Platform, ResumeIn, RunMode, Session, Step, execute, listing, restart,
     saved_theme,
 };
-use tauri::ipc::Channel;
+use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::backend::batches::Batches;
 use crate::backend::signals::{Signal, Signals};
 use crate::backend::sudo::{self, Password};
 use crate::backend::updates::{Updates, lines};
-use crate::dto::{OptionEdit, RunStart, Source, Update};
+use crate::dto::{
+    IfBusy, Interrupted, OptionEdit, RunStart, Source, TerminalAnswer, TerminalDto, TerminalJobDto,
+    Update,
+};
 use crate::storage::Store;
+use crate::terminal::{TerminalId, TerminalJob, TerminalSize, TerminalSlot};
 use crate::tracking::{Activity, CheckInterval, KnownTools, Overview, Schedule, ToolStatus};
-use crate::workspace::{CheckRequest, Phase, RunRequest, RunScope, Support, Workspace};
+use crate::workspace::{
+    CheckRequest, Phase, RunRequest, RunScope, Support, TerminalRun, Workspace,
+};
 
 /// How often the app looks whether a background check is due.
 const SCHEDULE_TICK: Duration = Duration::from_secs(60);
+
+/// Why nothing else can start.
+const WAITING: &str = "a run is waiting for your password";
 
 /// The state of the app with everything that changes it. Clones share the state, so each
 /// thread has its own.
@@ -41,6 +51,7 @@ struct Shared {
     known: KnownTools,
     schedule: Schedule,
     signals: Signals,
+    terminal: TerminalSlot,
 }
 
 /// How the app opens.
@@ -61,6 +72,32 @@ impl Shared {
             activity(&self.workspace),
         );
         self.signals.show(overview);
+    }
+
+    /// Shows which terminal there is, and what that means for the plan.
+    fn publish_terminal(&mut self) {
+        self.updates.send(Update::Terminal {
+            terminal: self.terminal.terminal().map(TerminalDto::from),
+        });
+        self.publish();
+    }
+
+    fn close_terminal(&mut self) {
+        if self.terminal.has_run() {
+            self.workspace.terminal_run_ended();
+        }
+        self.terminal.close();
+    }
+
+    /// What quitting now would cut short.
+    fn interrupted(&self) -> Option<Interrupted> {
+        if self.workspace.is_running() {
+            Some(Interrupted::Run)
+        } else if self.terminal.is_busy() {
+            Some(Interrupted::Terminal)
+        } else {
+            None
+        }
     }
 
     /// Takes over what a check found, unless it failed.
@@ -121,6 +158,7 @@ impl Backend {
                 known,
                 schedule,
                 signals: Signals::default(),
+                terminal: TerminalSlot::default(),
             })),
         }
     }
@@ -155,6 +193,7 @@ impl Backend {
             workspace, updates, ..
         } = &mut *shared;
         updates.connect(window, workspace);
+        shared.publish_terminal();
     }
 
     /// Changes the state and shows the window what came of it.
@@ -179,11 +218,13 @@ impl Backend {
     #[must_use]
     pub fn asks_before_closing(&self) -> bool {
         let shared = self.lock();
-        let asks = shared.workspace.is_running() && shared.updates.is_connected();
-        if asks {
-            shared.updates.send(Update::CloseRequested);
+        match shared.interrupted() {
+            Some(interrupts) if shared.updates.is_connected() => {
+                shared.updates.send(Update::CloseRequested { interrupts });
+                true
+            }
+            Some(_) | None => false,
         }
-        asks
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {
@@ -208,7 +249,7 @@ impl Backend {
 
     pub fn check(&self) -> Result<(), String> {
         if self.lock().waiting.is_some() {
-            return Err("a run is waiting for your password".into());
+            return Err(WAITING.into());
         }
         let request = self.change(Workspace::request_check)?;
         self.start_check(request);
@@ -225,7 +266,8 @@ impl Backend {
     fn check_if_due(&self) {
         let is_due = self.lock().schedule.is_due(SystemTime::now());
         if is_due {
-            // Refused during a check or a run, and while one waits for the password. It stays due, so the next tick tries again.
+            // Refused during a check or a run, also in the terminal, and while one waits for the
+            // password. It stays due, so the next tick tries again.
             let _ = self.check();
         }
     }
@@ -428,8 +470,83 @@ impl Backend {
     }
 }
 
+// the terminal at the bottom of the window
+impl Backend {
+    /// Starts `job` in the terminal, in place of what was there.
+    pub fn open_terminal(
+        &self,
+        job: TerminalJobDto,
+        if_busy: IfBusy,
+    ) -> Result<TerminalAnswer, String> {
+        let mut shared = self.lock();
+        let job = match job {
+            TerminalJobDto::Run if shared.waiting.is_some() => return Err(WAITING.into()),
+            TerminalJobDto::Run => TerminalJob::Run(shared.workspace.request_terminal_run()?),
+            TerminalJobDto::Shell => TerminalJob::Shell,
+        };
+        if if_busy == IfBusy::Ask && shared.terminal.is_busy() {
+            return Ok(TerminalAnswer::Busy);
+        }
+        shared.close_terminal();
+        let app = std::env::current_exe().ok();
+        let command = job.command(&self.env, app.as_deref().and_then(Path::parent));
+        let backend = self.clone();
+        let started = shared.terminal.open(job, &command, move |id, code| {
+            backend.terminal_ended(id, code)
+        });
+        if started.is_ok() && shared.terminal.has_run() {
+            shared.workspace.terminal_run_started();
+        }
+        shared.publish_terminal();
+        started
+            .map(|()| TerminalAnswer::Done)
+            .map_err(|err| format!("{err:#}"))
+    }
+
+    pub fn close_terminal(&self, if_busy: IfBusy) -> TerminalAnswer {
+        let mut shared = self.lock();
+        if if_busy == IfBusy::Ask && shared.terminal.is_busy() {
+            return TerminalAnswer::Busy;
+        }
+        shared.close_terminal();
+        shared.publish_terminal();
+        TerminalAnswer::Done
+    }
+
+    fn terminal_ended(&self, id: TerminalId, code: u32) {
+        let mut shared = self.lock();
+        shared.terminal.ended(id, code);
+        // A terminal that took the place of this one can have a run of its own.
+        if !shared.terminal.has_run() {
+            shared.workspace.terminal_run_ended();
+        }
+        shared.publish_terminal();
+    }
+
+    /// Sends `output` what the terminal printed so far, and everything from now on.
+    pub fn connect_terminal(&self, output: Channel<InvokeResponseBody>, size: TerminalSize) {
+        self.lock().terminal.connect(output, size);
+    }
+
+    pub fn resize_terminal(&self, size: TerminalSize) {
+        self.lock().terminal.resize(size);
+    }
+
+    pub fn type_in_terminal(&self, text: String) {
+        if let Some(terminal) = self.lock().terminal.terminal() {
+            terminal.type_text(text);
+        }
+    }
+
+    pub fn terminal_drawn(&self, bytes: usize) {
+        if let Some(terminal) = self.lock().terminal.terminal() {
+            terminal.drawn(bytes);
+        }
+    }
+}
+
 fn activity(workspace: &Workspace) -> Activity {
-    if workspace.is_running() {
+    if workspace.is_running() || workspace.terminal_run() == TerminalRun::Live {
         Activity::Running
     } else if workspace.plan().is_checking() {
         Activity::Checking
