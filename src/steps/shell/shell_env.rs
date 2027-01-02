@@ -113,8 +113,14 @@ const THEME_BASH: &str = r#"devsetup_theme_apply
 complete -W "{themes}" theme
 "#;
 
-const CLIP_ALIAS: &str =
-    "command -v xclip >/dev/null 2>&1 && alias clip='xclip -selection clipboard'\n";
+/// Decided at shell start-up, because the same user can log in to Wayland and X11 sessions.
+const CLIP_ALIAS: &str = r#"# xclip only reaches the X11 clipboard, so Wayland needs wl-copy.
+if [ -n "$WAYLAND_DISPLAY" ] && command -v wl-copy >/dev/null 2>&1; then
+  alias clip='wl-copy'
+elif command -v xclip >/dev/null 2>&1; then
+  alias clip='xclip -selection clipboard'
+fi
+"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shell {
@@ -291,4 +297,33 @@ fn remove_block(text: &str, open: &str, close: &str) -> String {
         joined.push('\n');
     }
     joined
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn interactive_parts(foreign: &str, shell: Shell) -> String {
+        let mut body = String::new();
+        add_interactive_parts(&mut body, foreign, shell);
+        body
+    }
+
+    #[test]
+    fn clip_uses_wl_copy_on_wayland_and_xclip_otherwise() {
+        for shell in [Shell::Zsh, Shell::Bash] {
+            let body = interactive_parts("", shell);
+            let wayland = body.find("alias clip='wl-copy'").unwrap();
+            let x11 = body
+                .find("alias clip='xclip -selection clipboard'")
+                .unwrap();
+            assert!(wayland < x11);
+        }
+    }
+
+    #[test]
+    fn a_clip_alias_of_the_user_wins() {
+        let foreign = "if true; then\n  alias clip='wl-copy'\nfi\n";
+        assert!(!interactive_parts(foreign, Shell::Zsh).contains("alias clip="));
+    }
 }
