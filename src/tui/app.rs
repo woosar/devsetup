@@ -47,6 +47,9 @@ pub struct App {
     exit_code: i32,
     /// Counts the drawn frames, for animations.
     tick: usize,
+    /// The last position that the log or transcript on the screen can scroll to. It depends
+    /// on the layout, so drawing reports it.
+    scroll_end: usize,
 }
 
 impl App {
@@ -65,6 +68,7 @@ impl App {
             check: CheckId::default(),
             exit_code: 0,
             tick: 0,
+            scroll_end: 0,
         }
     }
 }
@@ -155,6 +159,11 @@ impl App {
 impl App {
     pub fn advance_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
+    }
+
+    /// The screen was drawn, and what scrolls on it ends at `scroll_end`.
+    pub fn drawn(&mut self, scroll_end: usize) {
+        self.scroll_end = scroll_end;
     }
 
     pub fn apply(&mut self, event: AppEvent) {

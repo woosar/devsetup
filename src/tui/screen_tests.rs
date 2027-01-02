@@ -104,7 +104,10 @@ impl Driver {
         self.app.apply(AppEvent::RunDone(result));
     }
 
+    /// Like the event loop, which draws the screen before every key.
     fn press(&mut self, code: KeyCode) -> Option<Effect> {
+        let (_, scroll_end) = self.draw();
+        self.app.drawn(scroll_end);
         self.app.handle_key(KeyEvent::new(code, KeyModifiers::NONE))
     }
 
@@ -124,12 +127,19 @@ impl Driver {
         self.press(KeyCode::Char(' '));
     }
 
+    /// The drawn screen and how far it scrolls.
+    fn draw(&self) -> (Terminal<TestBackend>, usize) {
+        let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+        let mut scroll_end = 0;
+        terminal
+            .draw(|frame| scroll_end = views::draw(frame, &self.app))
+            .unwrap();
+        (terminal, scroll_end)
+    }
+
     /// The screen as text.
     fn screen(&self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
-        terminal
-            .draw(|frame| views::draw(frame, &self.app))
-            .unwrap();
+        let (terminal, _) = self.draw();
         let buffer = terminal.backend().buffer();
         (0..HEIGHT).fold(String::new(), |mut text, row| {
             let cells: Vec<_> = (0..WIDTH).map(|column| &buffer[(column, row)]).collect();
@@ -351,6 +361,39 @@ fn run_with_the_whole_log_scrolled() {
     driver.press(KeyCode::Tab);
     driver.press(KeyCode::Up);
     driver.assert_screen("run_whole_log");
+}
+
+/// More numbered lines than fit on a screen.
+fn many_lines() -> impl Iterator<Item = Event> {
+    (0..100).map(|number| line(LineKind::Info, &format!("line {number}.")))
+}
+
+#[test]
+fn a_running_log_scrolls_up_from_its_end() {
+    let mut driver = dry_run();
+    driver.run_event(step(Step::Git, "Git"));
+    many_lines().for_each(|event| driver.run_event(event));
+    // The list of steps shows the newest line too.
+    let count = |driver: &Driver, text: &str| driver.screen().matches(text).count();
+    assert_eq!(count(&driver, "line 99."), 2);
+    driver.press(KeyCode::Up);
+    assert_eq!(count(&driver, "line 99."), 1);
+    assert_eq!(count(&driver, "line 98."), 1);
+}
+
+#[test]
+fn a_transcript_scrolls_up_right_after_its_end() {
+    let mut driver = Driver::listed();
+    driver.check();
+    driver.check_event(step(Step::Git, "Git"));
+    many_lines().for_each(|event| driver.check_event(event));
+    driver.press(KeyCode::Down);
+    driver.press(KeyCode::Right);
+    driver.press_times(KeyCode::PageDown, 30);
+    assert!(driver.screen().contains("line 99."));
+    driver.press(KeyCode::Up);
+    let screen = driver.screen();
+    assert!(screen.contains("line 98.") && !screen.contains("line 99."));
 }
 
 #[test]

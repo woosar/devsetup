@@ -37,9 +37,12 @@ impl LogView {
         }
     }
 
-    pub fn scroll_by(&mut self, delta: isize) {
+    /// Scrolls from what is on the screen. `end` is the position of the newest lines, which is
+    /// as far as it goes.
+    pub fn scroll_by(&mut self, delta: isize, end: usize) {
+        let shown = self.first_line().unwrap_or(end).min(end);
         self.position = LogPosition::Scrolled;
-        self.scroll = self.scroll.saturating_add_signed(delta);
+        self.scroll = shown.saturating_add_signed(delta).min(end);
     }
 
     pub fn toggle_following(&mut self) {
@@ -65,12 +68,22 @@ mod tests {
     fn scrolling_stops_following() {
         let mut view = LogView::default();
         assert_eq!(view.first_line(), None);
-        view.scroll_by(3);
-        view.scroll_by(-1);
+        view.scroll_by(-2, 4);
         assert_eq!(view.first_line(), Some(2));
         view.toggle_following();
         assert_eq!(view.first_line(), None);
         view.toggle_following();
         assert_eq!(view.first_line(), Some(2));
+    }
+
+    #[test]
+    fn scrolling_ends_at_the_newest_lines() {
+        let mut view = LogView::default();
+        (0..3).for_each(|_| view.scroll_by(10, 4));
+        assert_eq!(view.first_line(), Some(4));
+        view.scroll_by(-1, 4);
+        assert_eq!(view.first_line(), Some(3));
+        view.scroll_by(-10, 4);
+        assert_eq!(view.first_line(), Some(0));
     }
 }

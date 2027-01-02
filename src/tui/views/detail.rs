@@ -15,9 +15,10 @@ const VERSION_WIDTH: usize = 14;
 const MAX_RECORD_ROWS: u16 = 12;
 
 /// The results and the transcript of the selected step, the latter from `first_line` on.
-pub fn draw(frame: &mut Frame, app: &App, first_line: usize) {
+/// Returns how far the transcript scrolls.
+pub fn draw(frame: &mut Frame, app: &App, first_line: usize) -> usize {
     let Some(step) = app.cursor_step() else {
-        return;
+        return 0;
     };
     let plan = app.plan();
     let records = plan.report(step).map_or(0, |report| report.records().len()) as u16;
@@ -36,7 +37,7 @@ pub fn draw(frame: &mut Frame, app: &App, first_line: usize) {
         .collect();
     common::header(frame, header, app, context);
     draw_results(frame, results, plan, step);
-    draw_transcript(frame, transcript, plan.report(step), first_line);
+    let scroll_end = draw_transcript(frame, transcript, plan.report(step), first_line);
     common::keybar(
         frame,
         keys,
@@ -48,6 +49,7 @@ pub fn draw(frame: &mut Frame, app: &App, first_line: usize) {
         ],
         None,
     );
+    scroll_end
 }
 
 fn draw_results(frame: &mut Frame, area: Rect, plan: &Plan, step: &StepInfo) {
@@ -86,13 +88,20 @@ pub fn record_row(record: &Record) -> Line<'static> {
     ])
 }
 
-fn draw_transcript(frame: &mut Frame, area: Rect, report: Option<&StepReport>, first_line: usize) {
+fn draw_transcript(
+    frame: &mut Frame,
+    area: Rect,
+    report: Option<&StepReport>,
+    first_line: usize,
+) -> usize {
     let lines: Vec<Line> = report
         .into_iter()
         .flat_map(|report| report.lines())
         .map(common::output_line)
         .collect();
-    let visible = common::window(lines, common::inner_height(area), Some(first_line));
+    let height = common::inner_height(area);
+    let scroll_end = common::last_start(lines.len(), height);
+    let visible = common::window(lines, height, Some(first_line));
     frame.render_widget(
         Paragraph::new(visible).block(common::pane(
             "Dry-run transcript".into(),
@@ -100,4 +109,5 @@ fn draw_transcript(frame: &mut Frame, area: Rect, report: Option<&StepReport>, f
         )),
         area,
     );
+    scroll_end
 }
