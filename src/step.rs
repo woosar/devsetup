@@ -96,6 +96,7 @@ impl Step {
             | Self::Rust
             | Self::DotNet
             | Self::Protobuf
+            | Self::Tauri
             | Self::Wsl
             | Self::Podman
             | Self::PodmanDesktop
