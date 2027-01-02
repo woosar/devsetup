@@ -10,7 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { confirmPassword } from "@/lib/invocations"
+import { confirmPassword, refusePassword } from "@/lib/invocations"
+import { reportErrors } from "@/lib/report-errors"
 
 /** Asks for the password that sudo needs. It only passes through and is never kept in state. */
 export function PasswordDialog({
@@ -20,17 +21,27 @@ export function PasswordDialog({
   isOpen: boolean
   onClose: () => void
 }) {
+  const cancel = () => {
+    reportErrors(refusePassword())
+    onClose()
+  }
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && cancel()}>
       <DialogContent showCloseButton={false} className="sm:max-w-md">
         {/* Mounted with the dialog, so that nothing survives between two runs. */}
-        <PasswordForm onDone={onClose} />
+        <PasswordForm onDone={onClose} onCancel={cancel} />
       </DialogContent>
     </Dialog>
   )
 }
 
-function PasswordForm({ onDone }: { onDone: () => void }) {
+function PasswordForm({
+  onDone,
+  onCancel,
+}: {
+  onDone: () => void
+  onCancel: () => void
+}) {
   const input = React.useRef<HTMLInputElement>(null)
   const [isAsking, setIsAsking] = React.useState(false)
   const [problem, setProblem] = React.useState<string | null>(null)
@@ -78,7 +89,7 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
         </p>
       </div>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onDone}>
+        <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" disabled={isAsking}>

@@ -64,6 +64,11 @@ export function confirmPassword(password: string): Promise<void> {
   return invoke("confirm_password", { password })
 }
 
+/** Drops the run that waits for the password. */
+export function refusePassword(): Promise<void> {
+  return invoke("refuse_password")
+}
+
 /** Stops the run after its current step. */
 export function cancelRun(): Promise<void> {
   return invoke("cancel_run")

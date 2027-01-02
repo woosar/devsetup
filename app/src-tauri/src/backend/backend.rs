@@ -149,6 +149,8 @@ impl Backend {
 
     pub fn connect(&self, window: Channel<Update>) {
         let mut shared = self.lock();
+        // A window that just opened has no password dialog, so nobody could answer it.
+        shared.waiting = None;
         let Shared {
             workspace, updates, ..
         } = &mut *shared;
@@ -205,6 +207,9 @@ impl Backend {
     }
 
     pub fn check(&self) -> Result<(), String> {
+        if self.lock().waiting.is_some() {
+            return Err("a run is waiting for your password".into());
+        }
         let request = self.change(Workspace::request_check)?;
         self.start_check(request);
         Ok(())
@@ -220,7 +225,7 @@ impl Backend {
     fn check_if_due(&self) {
         let is_due = self.lock().schedule.is_due(SystemTime::now());
         if is_due {
-            // Refused during a check or a run. It stays due, so the next tick tries again.
+            // Refused during a check or a run, and while one waits for the password. It stays due, so the next tick tries again.
             let _ = self.check();
         }
     }
@@ -321,6 +326,11 @@ impl Backend {
         sudo::confirm(password)?;
         let waiting = self.lock().waiting.take();
         waiting.map_or(Ok(()), |request| self.start_run(request))
+    }
+
+    /// The user doesn't give the password, so the run that waits for it is off.
+    pub fn refuse_password(&self) {
+        self.lock().waiting = None;
     }
 
     fn start_run(&self, request: RunRequest) -> Result<(), String> {

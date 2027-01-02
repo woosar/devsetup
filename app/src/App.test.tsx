@@ -158,6 +158,16 @@ test("the password goes to sudo once and leaves the field at once", async () => 
   ])
 })
 
+test("cancelling the password drops the run that waits for it", async () => {
+  const user = await open(PLAN)
+  answers.request_run = () => "passwordNeeded"
+  await user.click(screen.getByRole("button", { name: "Run 11 steps" }))
+  await screen.findByLabelText("Password")
+  await user.click(screen.getByRole("button", { name: "Cancel" }))
+  await waitFor(() => expect(screen.queryByLabelText("Password")).toBeNull())
+  expect(calls.at(-1)).toEqual({ command: "refuse_password", args: {} })
+})
+
 test("closing during a run asks first, and Enter keeps it running", async () => {
   const user = await open(RUNNING)
   send({ kind: "closeRequested" })

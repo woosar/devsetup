@@ -68,6 +68,12 @@ pub fn confirm_password(password: Password, backend: State<Backend>) -> Result<(
     backend.confirm_password(&password)
 }
 
+/// Drops the run that waits for the password.
+#[tauri::command(async)]
+pub fn refuse_password(backend: State<Backend>) {
+    backend.refuse_password();
+}
+
 #[tauri::command(async)]
 pub fn cancel_run(backend: State<Backend>) {
     backend.change(|workspace| workspace.cancel_run());

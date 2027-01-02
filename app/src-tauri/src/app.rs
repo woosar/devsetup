@@ -55,6 +55,7 @@ pub fn run() -> tauri::Result<()> {
             commands::terminal_themes,
             commands::request_run,
             commands::confirm_password,
+            commands::refuse_password,
             commands::cancel_run,
             commands::back_to_plan,
             commands::open_log,
