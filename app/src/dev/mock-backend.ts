@@ -23,6 +23,8 @@ export function play(name: string): void {
   let workspace: Workspace = SCENES[name] ?? PLAN
   let send: (update: Update) => void = () => undefined
   let isCancelled = false
+  let terminalId = 0
+  let print: (text: string) => void = () => undefined
 
   const show = (changes: Partial<Workspace>) => {
     workspace = { ...workspace, ...changes }
@@ -74,7 +76,7 @@ export function play(name: string): void {
         step.id === "dotnet" ? ["winget exited with code 1603"] : []
       )
       if (name === "close" && index === 1) {
-        send({ kind: "closeRequested" })
+        send({ kind: "closeRequested", interrupts: "run" })
       }
     }
     isRunning = false
@@ -109,6 +111,32 @@ export function play(name: string): void {
     cancel_run: () => {
       isCancelled = true
     },
+    open_terminal: ({ job }) => {
+      terminalId += 1
+      const isRun = job === "run"
+      send({
+        kind: "terminal",
+        terminal: {
+          id: terminalId,
+          job: isRun ? "run" : "shell",
+          title: isRun ? `${workspace.command} --plain` : "Shell",
+          state: { name: "running" },
+        },
+      })
+      return "done"
+    },
+    close_terminal: () => {
+      send({ kind: "terminal", terminal: null })
+      return "done"
+    },
+    // It only shows what is typed.
+    connect_terminal: ({ output }) => {
+      const channel = output as { onmessage: (bytes: ArrayBuffer) => void }
+      print = (text) => channel.onmessage(new TextEncoder().encode(text).buffer)
+      print("This terminal is made up.\r\n$ ")
+    },
+    type_in_terminal: ({ text }) =>
+      print(String(text).replaceAll("\r", "\r\n$ ")),
     back_to_plan: () => show({ phase: { name: "planning" } }),
     restart_windows: () => {
       if (workspace.phase.name === "finished") {

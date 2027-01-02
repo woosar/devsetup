@@ -72,7 +72,7 @@ function PlanActions({
   onRun,
   onToggleDryRun,
 }: OverviewActionsProps) {
-  const { check, checkIsStale, counts, dryRun } = workspace
+  const { check, staleBecause, counts, dryRun, runsInTerminal } = workspace
   const switchId = React.useId()
   const isChecking = check.state === "checking"
   const steps = plural(counts.selected, "step")
@@ -92,16 +92,21 @@ function PlanActions({
       <Button
         variant="outline"
         size="lg"
-        disabled={isChecking}
+        disabled={isChecking || runsInTerminal}
         onClick={() => reportErrors(checkSteps())}
-        className={cn(checkIsStale && !isChecking && "text-warning")}
+        className={cn(
+          staleBecause !== null &&
+            !isChecking &&
+            !runsInTerminal &&
+            "text-warning"
+        )}
       >
         <RefreshCw className={cn(isChecking && "animate-spin")} />
-        {checkIsStale ? "Check again" : "Check"}
+        {staleBecause !== null ? "Check again" : "Check"}
       </Button>
       <Button
         size="lg"
-        disabled={isChecking || counts.selected === 0}
+        disabled={isChecking || runsInTerminal || counts.selected === 0}
         onClick={() => onRun("selected")}
         className="min-w-36"
       >

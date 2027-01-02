@@ -43,8 +43,16 @@ impl Programs {
     }
 
     fn command(&self, program: &Path) -> Command {
-        let mut command = Command::new(program);
+        let mut command = self.interactive(program);
         keep_windowless(&mut command);
+        command
+    }
+
+    /// A program that gets the terminal for itself, such as a shell. Unlike the ones devsetup
+    /// runs, it may open a window on Windows.
+    #[must_use]
+    pub fn interactive(&self, program: &Path) -> Command {
+        let mut command = Command::new(program);
         if let Some(path) = &self.search_path {
             command.env("PATH", path);
         }

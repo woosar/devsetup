@@ -121,7 +121,8 @@ export const PLAN: Workspace = {
   resumed: false,
   platform: "Windows (x64)",
   check: { state: "done" },
-  checkIsStale: false,
+  staleBecause: null,
+  runsInTerminal: false,
   steps: [...STEPS],
   counts: { selected: 11, update: 3, install: 3, current: 5, failed: 0 },
   options: [...OPTIONS],
@@ -224,7 +225,7 @@ function finished(results: Results): Workspace {
 export const SCENES: Record<string, Workspace> = {
   plan: PLAN,
   resumed: { ...PLAN, resumed: true },
-  stale: { ...PLAN, checkIsStale: true },
+  stale: { ...PLAN, staleBecause: "optionsChanged" },
   checkFailed: {
     ...PLAN,
     check: { state: "failed", error: "cannot reach github.com" },

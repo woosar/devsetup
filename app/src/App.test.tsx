@@ -6,7 +6,10 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest"
 import { App } from "@/App"
 import { ThemeProvider } from "@/components/theme-provider"
 import { PLAN, runStep, SCENES, STEPS } from "@/dev/scenes"
-import type { Update, Workspace } from "@/lib/protocol"
+import type { TerminalInfo, Update, Workspace } from "@/lib/protocol"
+
+// jsdom can't measure characters, which the real one needs.
+vi.mock("@/components/terminal-screen", () => ({ TerminalScreen: () => null }))
 
 /** What the window asked Rust for, except the connection. */
 let calls: { command: string; args: unknown }[]
@@ -170,15 +173,71 @@ test("cancelling the password drops the run that waits for it", async () => {
 
 test("closing during a run asks first, and Enter keeps it running", async () => {
   const user = await open(RUNNING)
-  send({ kind: "closeRequested" })
+  send({ kind: "closeRequested", interrupts: "run" })
   await screen.findByRole("alertdialog")
   await user.keyboard("{Enter}")
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
   expect(calls).toEqual([])
 
-  send({ kind: "closeRequested" })
+  send({ kind: "closeRequested", interrupts: "run" })
   await user.click(await screen.findByRole("button", { name: "Quit now" }))
   expect(calls.map((call) => call.command)).toEqual(["quit"])
+})
+
+const TERMINAL: TerminalInfo = {
+  id: 1,
+  job: "run",
+  title: "devsetup --plain",
+  state: { name: "running" },
+}
+
+test("quitting asks while something runs in the terminal", async () => {
+  const user = await open(PLAN)
+  await user.keyboard("q")
+  expect(calls.map((call) => call.command)).toEqual(["request_quit"])
+
+  send({ kind: "terminal", terminal: TERMINAL })
+  send({ kind: "closeRequested", interrupts: "terminal" })
+  const dialog = await screen.findByRole("alertdialog")
+  expect(dialog.textContent).toContain("The terminal is still in use")
+  expect(dialog.textContent).not.toContain("Stop after this step")
+
+  send({
+    kind: "terminal",
+    terminal: { ...TERMINAL, state: { name: "ended", code: 1 } },
+  })
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  screen.getByText("Ended with exit code 1")
+})
+
+test("a busy terminal is only replaced after a question", async () => {
+  const user = await open(PLAN)
+  send({ kind: "terminal", terminal: TERMINAL })
+  answers.open_terminal = () => "busy"
+  await user.click(screen.getByRole("button", { name: "Run in terminal" }))
+  await user.click(await screen.findByRole("button", { name: "Keep it" }))
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  expect(calls).toEqual([
+    { command: "open_terminal", args: { job: "run", ifBusy: "ask" } },
+  ])
+
+  await user.click(screen.getByRole("button", { name: "Run in terminal" }))
+  answers.open_terminal = () => "done"
+  await user.click(await screen.findByRole("button", { name: "End it" }))
+  expect(calls.at(-1)).toEqual({
+    command: "open_terminal",
+    args: { job: "run", ifBusy: "end" },
+  })
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+})
+
+test("the app waits for a run in the terminal", async () => {
+  await open({ ...PLAN, staleBecause: "ranInTerminal", runsInTerminal: true })
+  screen.getByRole("heading", { level: 1, name: "Running in the terminal" })
+  const isDisabled = (name: string) =>
+    screen.getByRole<HTMLButtonElement>("button", { name }).disabled
+  expect(isDisabled("Check again")).toBe(true)
+  expect(isDisabled("Run 11 steps")).toBe(true)
 })
 
 test("q does not quit during a run", async () => {

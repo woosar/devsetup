@@ -1,4 +1,11 @@
-import type { Line, Source, Update, Workspace } from "@/lib/protocol"
+import type {
+  Interrupted,
+  Line,
+  Source,
+  TerminalInfo,
+  Update,
+  Workspace,
+} from "@/lib/protocol"
 
 /** The lines of each step, in the pieces they arrived in, so that old ones aren't drawn again. */
 export type Transcripts = Readonly<Record<string, readonly (readonly Line[])[]>>
@@ -8,8 +15,10 @@ export interface ScreenState {
   /** null until the first update. */
   workspace: Workspace | null
   transcripts: Readonly<Record<Source, Transcripts>>
-  /** The user closed the window during a run and has to confirm it. */
-  isCloseRequested: boolean
+  /** null while it is closed. */
+  terminal: TerminalInfo | null
+  /** What quitting would end, while the user has to confirm it. */
+  closeInterrupts: Interrupted | null
   /** A run waits for the password for sudo. */
   isPasswordNeeded: boolean
 }
@@ -17,7 +26,8 @@ export interface ScreenState {
 export const INITIAL_STATE: ScreenState = {
   workspace: null,
   transcripts: { check: {}, run: {} },
-  isCloseRequested: false,
+  terminal: null,
+  closeInterrupts: null,
   isPasswordNeeded: false,
 }
 
@@ -34,6 +44,8 @@ export function screenReducer(
   switch (action.kind) {
     case "workspace":
       return { ...state, workspace: action.workspace }
+    case "terminal":
+      return { ...state, terminal: action.terminal }
     case "linesCleared":
       return {
         ...state,
@@ -54,9 +66,9 @@ export function screenReducer(
       }
     }
     case "closeRequested":
-      return { ...state, isCloseRequested: true }
+      return { ...state, closeInterrupts: action.interrupts }
     case "closeAnswered":
-      return { ...state, isCloseRequested: false }
+      return { ...state, closeInterrupts: null }
     case "passwordNeeded":
       return { ...state, isPasswordNeeded: true }
     case "passwordAnswered":

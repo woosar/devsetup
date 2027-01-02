@@ -7,7 +7,7 @@ use crate::dto::option_dto::OptionDto;
 use crate::dto::results_dto::ResultsDto;
 use crate::dto::run_dto::RunDto;
 use crate::dto::step_dto::StepDto;
-use crate::workspace::{Phase, Support, Workspace};
+use crate::workspace::{Phase, Support, TerminalRun, Workspace};
 
 /// Everything the window shows, except the lines the steps print.
 #[derive(Debug, Clone, Serialize)]
@@ -19,8 +19,10 @@ pub struct WorkspaceDto {
     resumed: bool,
     platform: Option<String>,
     check: CheckDto,
-    /// Options changed since the check, so it may no longer be right.
-    check_is_stale: bool,
+    /// Why the last check may no longer be right.
+    stale_because: Option<StaleDto>,
+    /// Whether a run is in progress in the terminal, where the app doesn't see its steps.
+    runs_in_terminal: bool,
     steps: Vec<StepDto>,
     counts: PlanCounts,
     options: Vec<OptionDto>,
@@ -44,6 +46,24 @@ enum CheckDto {
     Failed {
         error: String,
     },
+}
+
+/// What happened since the last check.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum StaleDto {
+    OptionsChanged,
+    RanInTerminal,
+}
+
+impl StaleDto {
+    fn new(workspace: &Workspace) -> Option<Self> {
+        match (workspace.terminal_run(), workspace.plan().freshness()) {
+            (TerminalRun::Live | TerminalRun::Ended, _) => Some(Self::RanInTerminal),
+            (TerminalRun::None, Freshness::OptionsChanged) => Some(Self::OptionsChanged),
+            (TerminalRun::None, Freshness::Current) => None,
+        }
+    }
 }
 
 /// How many selected steps have to do what.
@@ -76,7 +96,8 @@ impl From<&Workspace> for WorkspaceDto {
             resumed: workspace.session() == Session::Resumed,
             platform: plan.platform().map(str::to_string),
             check: plan.into(),
-            check_is_stale: plan.freshness() == Freshness::OptionsChanged,
+            stale_because: StaleDto::new(workspace),
+            runs_in_terminal: workspace.terminal_run() == TerminalRun::Live,
             steps: plan
                 .steps()
                 .iter()

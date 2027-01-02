@@ -3,15 +3,16 @@
 //! sentence for the user.
 
 use devsetup::{PALETTES, Step};
-use tauri::ipc::Channel;
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State};
 
 use crate::backend::{Backend, Password};
 use crate::desktop::{Popup, autostart, main_window};
 use crate::dto::{
-    AppSettingsDto, AutostartDto, OptionEdit, OverviewDto, RunScopeDto, RunStart, TerminalTheme,
-    Update,
+    AppSettingsDto, AutostartDto, IfBusy, OptionEdit, OverviewDto, RunScopeDto, RunStart,
+    TerminalAnswer, TerminalJobDto, TerminalTheme, Update,
 };
+use crate::terminal::TerminalSize;
 use crate::tracking::UnknownInterval;
 
 /// Sends everything the window has to show, now and from now on.
@@ -97,6 +98,56 @@ pub fn restart_windows(backend: State<Backend>) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn postpone_restart(backend: State<Backend>) {
     backend.change(|workspace| workspace.postpone_restart());
+}
+
+/// Starts the plan or a shell in the terminal.
+#[tauri::command(async)]
+pub fn open_terminal(
+    job: TerminalJobDto,
+    if_busy: IfBusy,
+    backend: State<Backend>,
+) -> Result<TerminalAnswer, String> {
+    backend.open_terminal(job, if_busy)
+}
+
+#[tauri::command(async)]
+pub fn close_terminal(if_busy: IfBusy, backend: State<Backend>) -> TerminalAnswer {
+    backend.close_terminal(if_busy)
+}
+
+/// Sends what the terminal prints, so far and from now on, as raw bytes.
+#[tauri::command(async)]
+pub fn connect_terminal(
+    output: Channel<InvokeResponseBody>,
+    columns: u16,
+    rows: u16,
+    backend: State<Backend>,
+) {
+    backend.connect_terminal(output, TerminalSize::new(columns, rows));
+}
+
+#[tauri::command(async)]
+pub fn resize_terminal(columns: u16, rows: u16, backend: State<Backend>) {
+    backend.resize_terminal(TerminalSize::new(columns, rows));
+}
+
+#[tauri::command(async)]
+pub fn type_in_terminal(text: String, backend: State<Backend>) {
+    backend.type_in_terminal(text);
+}
+
+/// The window drew this many bytes more, so the program may print on.
+#[tauri::command(async)]
+pub fn terminal_drawn(bytes: usize, backend: State<Backend>) {
+    backend.terminal_drawn(bytes);
+}
+
+/// Ends the app, unless the window has to ask first.
+#[tauri::command(async)]
+pub fn request_quit(app: AppHandle, backend: State<Backend>) {
+    if !backend.asks_before_closing() {
+        app.exit(0);
+    }
 }
 
 /// Ends the app at once, also in the middle of a run.

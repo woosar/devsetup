@@ -30,3 +30,11 @@ test("the setup is done once the restart is answered", () => {
   expect(stageOf(SCENES.restart)).toBe("Restart")
   expect(stageOf(SCENES.done)).toBe("Done")
 })
+
+test("a run in the terminal makes the check out of date", () => {
+  const workspace = { ...SCENES.plan, staleBecause: "ranInTerminal" as const }
+  expect(overviewOf(workspace).title).toBe("Ran in the terminal")
+  expect(overviewOf({ ...workspace, runsInTerminal: true }).title).toBe(
+    "Running in the terminal"
+  )
+})

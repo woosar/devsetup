@@ -1,2 +1,4 @@
 # Written by the Tauri build
 /gen/schemas
+# The devsetup command for the installer, see docs/app.md
+/binaries

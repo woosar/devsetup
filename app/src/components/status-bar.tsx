@@ -1,12 +1,22 @@
 import * as React from "react"
-import { Check, Copy, FileText } from "lucide-react"
+import { Check, Copy, FileText, SquareTerminal } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { openLog } from "@/lib/invocations"
 import { reportErrors } from "@/lib/report-errors"
 
-/** The same run as a command, to use in a terminal or a script. */
-export function CommandBar({ command }: { command: string }) {
+interface CommandBarProps {
+  command: string
+  canRun: boolean
+  onRunInTerminal: () => void
+}
+
+/** The same run as a command, to run in the terminal below or to use in a script. */
+export function CommandBar({
+  command,
+  canRun,
+  onRunInTerminal,
+}: CommandBarProps) {
   // Which command was copied, so that a changed one can be copied again.
   const [copied, setCopied] = React.useState<string | null>(null)
   const isCopied = copied === command
@@ -25,6 +35,15 @@ export function CommandBar({ command }: { command: string }) {
       <Button variant="ghost" size="sm" onClick={copy}>
         {isCopied ? <Check className="text-positive" /> : <Copy />}
         {isCopied ? "Copied" : "Copy"}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={!canRun}
+        onClick={onRunInTerminal}
+      >
+        <SquareTerminal />
+        Run in terminal
       </Button>
     </Bar>
   )
